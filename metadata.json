@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix OmniTool 2026 — Monochrome SaaS Utility Suite",
+  "description": "High-performance 31-in-1 developer, finance, time, media, and daily utility suite crafted in a minimalist monochrome 2026 SaaS aesthetic with multilingual support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private YouTube Hi-Fi account profile and sync preferences for an authenticated user (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Display name shown in YouTube Hi-Fi header and Library."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Profile avatar URL."
+        },
+        "historyPaused": {
+          "type": "boolean",
+          "description": "Whether automatic watch history recording is paused."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "historyPaused",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WatchHistoryItem": {
+      "title": "WatchHistoryItem",
+      "description": "A synced YouTube video watch history record including playback resume position.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "videoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "YouTube 11-character video identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Video title."
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Channel / creator name."
+        },
+        "authorAvatar": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional channel avatar URL."
+        },
+        "cover": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Video thumbnail URL."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Canonical YouTube watch URL."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Total video duration in seconds (0..86400)."
+        },
+        "watchedSeconds": {
+          "type": "number",
+          "description": "Last playback position in seconds (0..86400) for seamless resume."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first watched."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last watched."
+        }
+      },
+      "required": [
+        "uid",
+        "videoId",
+        "title",
+        "author",
+        "authorAvatar",
+        "cover",
+        "url",
+        "duration",
+        "watchedSeconds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedVideoItem": {
+      "title": "SavedVideoItem",
+      "description": "A liked or watch-later YouTube video saved to the user's synced library.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "videoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "YouTube 11-character video identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Video title."
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Channel / creator name."
+        },
+        "authorAvatar": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional channel avatar URL."
+        },
+        "cover": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Video thumbnail URL."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Canonical YouTube watch URL."
+        },
+        "duration": {
+          "type": "number",
+          "description": "Total video duration in seconds (0..86400)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "uid",
+        "videoId",
+        "title",
+        "author",
+        "authorAvatar",
+        "cover",
+        "url",
+        "duration",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscribedChannelItem": {
+      "title": "SubscribedChannelItem",
+      "description": "A YouTube channel subscribed by the user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "channelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Normalized safe channel identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Channel display name."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Optional channel @handle."
+        },
+        "avatar": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional channel avatar URL."
+        },
+        "subscriberText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Formatted subscriber count text."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Whether the YouTube channel has a verification badge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when subscribed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "uid",
+        "channelId",
+        "name",
+        "handle",
+        "avatar",
+        "subscriberText",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "A public community comment or reply posted by a verified user on a YouTube video (contains zero PII).",
+      "type": "object",
+      "properties": {
+        "commentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique safe comment document ID."
+        },
+        "videoId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "YouTube 11-character video identifier."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Author Firebase Auth UID."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Public author display name."
+        },
+        "authorAvatar": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Public author avatar URL."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Comment body text."
+        },
+        "parentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Parent comment ID for replies, or empty string for top-level comments."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Explicit public visibility flag for query enforcement."
+        },
+        "likesCount": {
+          "type": "number",
+          "description": "Total like count on this comment (0..1000000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the comment was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the comment was last updated."
+        }
+      },
+      "required": [
+        "commentId",
+        "videoId",
+        "uid",
+        "authorName",
+        "authorAvatar",
+        "text",
+        "parentId",
+        "visibility",
+        "likesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and YouTube Hi-Fi account sync settings (strictly owner-only)."
+    },
+    "/users/{userId}/history/{videoId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryItem" },
+      "description": "Synced YouTube watch history with resume timestamps for a verified user."
+    },
+    "/users/{userId}/liked/{videoId}": {
+      "schema": { "$ref": "#/entities/SavedVideoItem" },
+      "description": "Synced Liked Videos playlist for a verified user."
+    },
+    "/users/{userId}/watchLater/{videoId}": {
+      "schema": { "$ref": "#/entities/SavedVideoItem" },
+      "description": "Synced Watch Later playlist for a verified user."
+    },
+    "/users/{userId}/subscriptions/{channelId}": {
+      "schema": { "$ref": "#/entities/SubscribedChannelItem" },
+      "description": "Synced YouTube channel subscriptions for a verified user."
+    },
+    "/videoComments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Public community comments and replies posted on YouTube videos by verified users."
+    }
+  }
+}

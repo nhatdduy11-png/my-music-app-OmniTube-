@@ -1,0 +1,495 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HARDENED PRIMITIVES ====================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidVideoId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidSeconds(val) {
+      return (val is int || val is float) && val >= 0 && val <= 86400;
+    }
+
+    // Pillar 1: Master Gate parent document verification (single-doc ops only, never inside allow list)
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'historyPaused',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'historyPaused',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        isBoundedString(data.email, 3, 254) &&
+        data.email == request.auth.token.email &&
+        isBoundedString(data.displayName, 0, 100) &&
+        isBoundedString(data.photoURL, 0, 500) &&
+        data.historyPaused is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWatchHistoryItem(data, userId, videoId) {
+      return data.keys().hasAll([
+          'uid',
+          'videoId',
+          'title',
+          'author',
+          'authorAvatar',
+          'cover',
+          'url',
+          'duration',
+          'watchedSeconds',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'videoId',
+          'title',
+          'author',
+          'authorAvatar',
+          'cover',
+          'url',
+          'duration',
+          'watchedSeconds',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        isValidVideoId(data.videoId) &&
+        data.videoId == videoId &&
+        isBoundedString(data.title, 1, 300) &&
+        isBoundedString(data.author, 1, 150) &&
+        isBoundedString(data.authorAvatar, 0, 500) &&
+        isBoundedString(data.cover, 0, 500) &&
+        isBoundedString(data.url, 1, 500) &&
+        isValidSeconds(data.duration) &&
+        isValidSeconds(data.watchedSeconds) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSavedVideoItem(data, userId, videoId) {
+      return data.keys().hasAll([
+          'uid',
+          'videoId',
+          'title',
+          'author',
+          'authorAvatar',
+          'cover',
+          'url',
+          'duration',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'videoId',
+          'title',
+          'author',
+          'authorAvatar',
+          'cover',
+          'url',
+          'duration',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        isValidVideoId(data.videoId) &&
+        data.videoId == videoId &&
+        isBoundedString(data.title, 1, 300) &&
+        isBoundedString(data.author, 1, 150) &&
+        isBoundedString(data.authorAvatar, 0, 500) &&
+        isBoundedString(data.cover, 0, 500) &&
+        isBoundedString(data.url, 1, 500) &&
+        isValidSeconds(data.duration) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSubscribedChannelItem(data, userId, channelId) {
+      return data.keys().hasAll([
+          'uid',
+          'channelId',
+          'name',
+          'handle',
+          'avatar',
+          'subscriberText',
+          'verified',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'channelId',
+          'name',
+          'handle',
+          'avatar',
+          'subscriberText',
+          'verified',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        isValidId(data.channelId) &&
+        data.channelId == channelId &&
+        isBoundedString(data.name, 1, 150) &&
+        isBoundedString(data.handle, 0, 100) &&
+        isBoundedString(data.avatar, 0, 500) &&
+        isBoundedString(data.subscriberText, 0, 80) &&
+        data.verified is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. User Profile (PII-isolated: email stored here, owner-only, zero list scraping)
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt && (
+          // Action: Update display profile info
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']) ||
+          // Action: Toggle watch history pause preference
+          incoming().diff(existing()).affectedKeys().hasOnly(['historyPaused', 'updatedAt']) ||
+          // Action: Sync full mutable preferences on sign-in
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'historyPaused', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // 2. Synced Watch History Subcollection
+      match /history/{videoId} {
+        allow get: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+
+        allow list: if isVerifiedOwner(userId) &&
+          resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidWatchHistoryItem(incoming(), userId, videoId) &&
+          incoming().createdAt == request.time &&
+          parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidWatchHistoryItem(incoming(), userId, videoId) &&
+          incoming().uid == existing().uid &&
+          incoming().videoId == existing().videoId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            // Action: Update playback resume progress
+            incoming().diff(existing()).affectedKeys().hasOnly(['watchedSeconds', 'duration', 'updatedAt']) ||
+            // Action: Replay / refresh metadata & resume time
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'author',
+              'authorAvatar',
+              'cover',
+              'url',
+              'duration',
+              'watchedSeconds',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+      }
+
+      // 3. Synced Liked Videos Subcollection
+      match /liked/{videoId} {
+        allow get: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+
+        allow list: if isVerifiedOwner(userId) &&
+          resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidSavedVideoItem(incoming(), userId, videoId) &&
+          incoming().createdAt == request.time &&
+          parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidSavedVideoItem(incoming(), userId, videoId) &&
+          incoming().uid == existing().uid &&
+          incoming().videoId == existing().videoId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            // Action: Refresh liked video metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'author',
+              'authorAvatar',
+              'cover',
+              'url',
+              'duration',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+      }
+
+      // 4. Synced Watch Later Subcollection
+      match /watchLater/{videoId} {
+        allow get: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+
+        allow list: if isVerifiedOwner(userId) &&
+          resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidSavedVideoItem(incoming(), userId, videoId) &&
+          incoming().createdAt == request.time &&
+          parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          isValidSavedVideoItem(incoming(), userId, videoId) &&
+          incoming().uid == existing().uid &&
+          incoming().videoId == existing().videoId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            // Action: Refresh watch later video metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'author',
+              'authorAvatar',
+              'cover',
+              'url',
+              'duration',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidVideoId(videoId) &&
+          parentUserExists(userId);
+      }
+
+      // 5. Synced Channel Subscriptions Subcollection
+      match /subscriptions/{channelId} {
+        allow get: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(channelId) &&
+          parentUserExists(userId);
+
+        allow list: if isVerifiedOwner(userId) &&
+          resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(channelId) &&
+          isValidSubscribedChannelItem(incoming(), userId, channelId) &&
+          incoming().createdAt == request.time &&
+          parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(channelId) &&
+          isValidSubscribedChannelItem(incoming(), userId, channelId) &&
+          incoming().uid == existing().uid &&
+          incoming().channelId == existing().channelId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            // Action: Refresh subscribed channel metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'handle',
+              'avatar',
+              'subscriberText',
+              'verified',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(channelId) &&
+          parentUserExists(userId);
+      }
+    }
+
+    // ==================== VIDEO COMMENTS BLUEPRINT & RULES ====================
+
+    function isValidVideoComment(data, commentId) {
+      return data.keys().hasAll([
+          'commentId',
+          'videoId',
+          'uid',
+          'authorName',
+          'authorAvatar',
+          'text',
+          'parentId',
+          'visibility',
+          'likesCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'commentId',
+          'videoId',
+          'uid',
+          'authorName',
+          'authorAvatar',
+          'text',
+          'parentId',
+          'visibility',
+          'likesCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.commentId) &&
+        data.commentId == commentId &&
+        isValidVideoId(data.videoId) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isBoundedString(data.authorName, 1, 100) &&
+        isBoundedString(data.authorAvatar, 0, 500) &&
+        isBoundedString(data.text, 1, 1000) &&
+        isBoundedString(data.parentId, 0, 128) &&
+        data.visibility == 'public' &&
+        (data.likesCount is int || data.likesCount is float) &&
+        data.likesCount >= 0 &&
+        data.likesCount <= 1000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // 6. Public YouTube Video Comments (Zero PII, verified-user authored, owner-only edit/delete)
+    match /videoComments/{commentId} {
+      allow get: if isValidId(commentId) && resource.data.visibility == 'public';
+      allow list: if resource.data.visibility == 'public' &&
+        resource.data.videoId is string &&
+        resource.data.videoId.size() >= 1 &&
+        resource.data.videoId.size() <= 32;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidVideoComment(incoming(), commentId) &&
+        incoming().likesCount == 0 &&
+        incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidVideoComment(incoming(), commentId) &&
+        incoming().uid == existing().uid &&
+        incoming().commentId == existing().commentId &&
+        incoming().videoId == existing().videoId &&
+        incoming().parentId == existing().parentId &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt && (
+          // Action: Author edits their own comment text
+          (existing().uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        existing().uid == request.auth.uid;
+    }
+  }
+}

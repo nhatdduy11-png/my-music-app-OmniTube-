@@ -1,0 +1,1815 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-num: 'Quicksand', 'Nunito', 'Plus Jakarta Sans', sans-serif;
+    --font-playful: 'Fredoka', 'Bricolage Grotesque', 'Nunito', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Linear / Vercel Crisp Daylight Neutral Tokens */
+    --omni-canvas-bg: #fafafa;
+    --omni-panel-bg: #ffffff;
+    --omni-card-bg: #ffffff;
+    --omni-subcard-bg: #f4f4f5;
+    --omni-border-color: #e4e4e7;
+    --omni-border-hover: #a1a1aa;
+    --omni-panel-rgb: 255, 255, 255;
+    --omni-card-rgb: 255, 255, 255;
+
+    /* Ice-Monochrome + Subtle Electric Blue Signal */
+    --omni-accent-solid: #09090b;
+    --omni-accent-bg: #09090b;
+    --omni-accent-fg: #fafafa;
+    --omni-accent-border: #09090b;
+    --omni-accent-ring: rgba(37, 99, 235, 0.22);
+    --omni-electric-blue: #2563eb;
+    --omni-electric-glow: rgba(37, 99, 235, 0.1);
+
+    /* Apple-Inspired Smooth Squircle & SaaS Geometry */
+    --omni-glass-blur: 10px;
+    --omni-glass-opacity: 0.78;
+    --omni-radius-panel: 14px;
+    --omni-radius-card: 12px;
+    --omni-radius-subcard: 9px;
+  }
+
+  .dark {
+    /* Deep Carbon Black Surface Hierarchy (#09090B -> #0E0E11 -> #141418 -> #1A1A20) */
+    --omni-canvas-bg: #09090b;
+    --omni-panel-bg: #0e0e11;
+    --omni-card-bg: #141418;
+    --omni-subcard-bg: #1a1a20;
+    --omni-border-color: #232329;
+    --omni-border-hover: #3f3f46;
+    --omni-panel-rgb: 14, 14, 17;
+    --omni-card-rgb: 20, 20, 24;
+
+    /* Ice White Primary CTA + Subtle Electric Blue Active Signal */
+    --omni-accent-solid: #f4f4f5;
+    --omni-accent-bg: #f4f4f5;
+    --omni-accent-fg: #09090b;
+    --omni-accent-border: #f4f4f5;
+    --omni-accent-ring: rgba(59, 130, 246, 0.28);
+    --omni-electric-blue: #3b82f6;
+    --omni-electric-glow: rgba(59, 130, 246, 0.12);
+    /* Apple HIG Dark Mode Typography Contrast Tokens (WCAG AA/AAA compliant on #09090B..#1A1A20) */
+    --omni-hig-secondary-text: #a1a1aa;
+    --omni-hig-tertiary-text: #94949f;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    overflow-x: clip;
+    max-width: 100vw;
+    background-color: var(--omni-canvas-bg);
+    color: #09090b;
+  }
+
+  .dark body {
+    color: #f4f4f5;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  /* Optical compensation for dark mode body copy */
+  .dark p, .dark span, .dark label, .dark li {
+    letter-spacing: 0.005em;
+  }
+
+  code, pre, kbd, .font-code {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono, .tabular-nums, .font-num, input[type="number"], input[type="date"], input[type="time"], input[type="datetime-local"] {
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
+    letter-spacing: 0.01em;
+  }
+}
+
+/* ==========================================================================
+   Apple HIG Dark Mode Secondary Text Contrast Uplift
+   Raises dim #71717a (3.8:1) text-zinc-500 to Apple HIG secondaryLabel
+   (#a1a1aa, >= 6.4:1 on #1A1A20 & >= 7.8:1 on #09090B) across Dark Mode
+   and the dark OmniTube portal without brittle !important overrides.
+   ========================================================================== */
+.dark .text-zinc-500,
+[data-testid="youtube-hifi-standalone-portal"] .text-zinc-500 {
+  color: var(--omni-hig-secondary-text, #a1a1aa);
+}
+
+.dark .placeholder\:text-zinc-500::placeholder,
+.dark .placeholder\:text-zinc-600::placeholder,
+[data-testid="youtube-hifi-standalone-portal"] .placeholder\:text-zinc-500::placeholder,
+[data-testid="youtube-hifi-standalone-portal"] .placeholder\:text-zinc-600::placeholder {
+  color: var(--omni-hig-tertiary-text, #94949f);
+}
+
+/* ==========================================================================
+   Deep Carbon Canvas & Optional Technical 1px Grid
+   ========================================================================== */
+.omni-bg-canvas {
+  background-color: var(--omni-canvas-bg);
+  background-image: none;
+  position: relative;
+  transition: background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-grid="true"] .omni-bg-canvas {
+  background-image:
+    linear-gradient(to right, rgba(24, 24, 27, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+html.dark[data-grid="true"] .omni-bg-canvas {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* ==========================================================================
+   Top Navigation & Structural Chrome (Crisp 1px Hairline Border)
+   ========================================================================== */
+.omni-glass-nav {
+  background-color: var(--omni-panel-bg);
+  border-color: var(--omni-border-color);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+html[data-surface="glass"] .omni-glass-nav {
+  background-color: rgba(var(--omni-panel-rgb), var(--omni-glass-opacity));
+  backdrop-filter: blur(var(--omni-glass-blur));
+  -webkit-backdrop-filter: blur(var(--omni-glass-blur));
+  border-color: var(--omni-border-color);
+}
+
+/* ==========================================================================
+   Surface Architecture: Single-Elevation Crisp 1px Panels & Cards
+   ========================================================================== */
+.omni-panel {
+  background-color: var(--omni-panel-bg);
+  border: 1px solid var(--omni-border-color);
+  border-radius: var(--omni-radius-panel);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.dark .omni-panel {
+  background-color: var(--omni-panel-bg);
+  border: 1px solid var(--omni-border-color);
+  box-shadow: none;
+}
+
+html[data-surface="glass"] .omni-panel {
+  background-color: rgba(var(--omni-panel-rgb), var(--omni-glass-opacity));
+  border-color: var(--omni-border-color);
+}
+
+/* Linear-Style Bento & Tool Cards — Crisp 1px Border, Subtle Hover Signal */
+.omni-bento-card {
+  background-color: var(--omni-card-bg);
+  border: 1px solid var(--omni-border-color);
+  border-radius: var(--omni-radius-card);
+  box-shadow: none;
+  position: relative;
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.omni-bento-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--omni-border-hover);
+  background-color: var(--omni-subcard-bg);
+}
+
+.dark .omni-bento-card {
+  background-color: var(--omni-card-bg);
+  border: 1px solid var(--omni-border-color);
+}
+
+.dark .omni-bento-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--omni-electric-blue);
+  background-color: #18181e;
+}
+
+html[data-surface="glass"] .omni-bento-card {
+  background-color: rgba(var(--omni-card-rgb), var(--omni-glass-opacity));
+  border-color: var(--omni-border-color);
+}
+
+/* Sub-cards, Segmented Controls, and Input Containers */
+.omni-subcard {
+  background-color: var(--omni-subcard-bg);
+  border: 1px solid var(--omni-border-color);
+  border-radius: var(--omni-radius-subcard);
+}
+
+.dark .omni-subcard {
+  background-color: var(--omni-subcard-bg);
+  border: 1px solid var(--omni-border-color);
+}
+
+html[data-surface="glass"] .omni-subcard {
+  background-color: rgba(var(--omni-card-rgb), calc(var(--omni-glass-opacity) * 0.88));
+  border-color: var(--omni-border-color);
+}
+
+/* ==========================================================================
+   Buttons & Interactive Controls (Ice White Primary + Electric Blue Accent)
+   ========================================================================== */
+.omni-btn-primary {
+  background-color: var(--omni-accent-bg);
+  color: var(--omni-accent-fg);
+  border: 1px solid var(--omni-accent-border);
+  border-radius: var(--omni-radius-subcard);
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.omni-btn-primary:hover {
+  opacity: 0.92;
+}
+
+.omni-btn-primary:active {
+  transform: scale(0.985);
+}
+
+.omni-btn-primary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--omni-canvas-bg), 0 0 0 4px var(--omni-electric-blue);
+}
+
+/* Secondary Technical Control Button */
+.omni-btn-secondary {
+  background-color: var(--omni-card-bg);
+  color: #18181b;
+  border: 1px solid var(--omni-border-color);
+  border-radius: var(--omni-radius-subcard);
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.omni-btn-secondary:hover {
+  background-color: var(--omni-subcard-bg);
+  border-color: var(--omni-border-hover);
+}
+
+.omni-btn-secondary:active {
+  transform: scale(0.985);
+}
+
+.dark .omni-btn-secondary {
+  background-color: var(--omni-card-bg);
+  color: #e4e4e7;
+  border: 1px solid var(--omni-border-color);
+}
+
+.dark .omni-btn-secondary:hover {
+  background-color: var(--omni-subcard-bg);
+  border-color: #3f3f46;
+  color: #fafafa;
+}
+
+/* Electric Blue Active Indicator Utility */
+.omni-electric-indicator {
+  background-color: var(--omni-electric-blue);
+}
+
+.omni-electric-badge {
+  color: var(--omni-electric-blue);
+  background-color: var(--omni-electric-glow);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+}
+
+/* Editorial Solid Heading */
+.omni-title-gradient {
+  color: #09090b;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+.dark .omni-title-gradient {
+  color: #fafafa;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* ==========================================================================
+   Unified Workspace Internal Tool Synchronization (#omni-workspace-body)
+   Harmonizes all 35 utilities with Linear/Vercel Carbon 1px Aesthetic
+   ========================================================================== */
+#omni-workspace-body div.rounded-2xl,
+#omni-workspace-body div.rounded-3xl {
+  border-radius: var(--omni-radius-card);
+}
+
+#omni-workspace-body .rounded-lg {
+  border-radius: var(--omni-radius-subcard);
+}
+
+#omni-workspace-body .rounded-xl.border,
+#omni-workspace-body .rounded-2xl.border,
+#omni-workspace-body .rounded-3xl.border {
+  background-image: none;
+  box-shadow: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.dark #omni-workspace-body .rounded-xl.border,
+.dark #omni-workspace-body .rounded-2xl.border,
+.dark #omni-workspace-body .rounded-3xl.border {
+  background-image: none;
+  box-shadow: none;
+}
+
+/* Compact Density Mode Adjustment */
+html[data-density="compact"] .omni-bento-card {
+  padding: 0.75rem !important;
+}
+
+html[data-density="compact"] #omni-workspace-body {
+  padding-top: 0.75rem !important;
+}
+
+/* Unified Focus & Surface Polish for All Tool Inputs, Textareas, and Selects */
+#omni-workspace-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+#omni-workspace-body textarea,
+#omni-workspace-body select {
+  border-radius: var(--omni-radius-subcard);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+#omni-workspace-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+#omni-workspace-body textarea:focus,
+#omni-workspace-body select:focus {
+  outline: none;
+  border-color: var(--omni-electric-blue) !important;
+  box-shadow: 0 0 0 2px var(--omni-accent-ring);
+}
+
+#omni-workspace-body input[type="number"],
+#omni-workspace-body table td,
+#omni-workspace-body .font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth Compositor View Entrance Animation (<= 150ms) */
+@keyframes omniFadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.omni-view-enter {
+  animation: omniFadeSlideIn 0.14s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omni-view-enter {
+    animation: none;
+  }
+  .omni-bento-card:hover {
+    transform: none;
+  }
+}
+
+/* Custom Subtle Scrollbars for Desktop SaaS Shell (Zero Gutter Shift on Mobile/Touch) */
+@media (min-width: 768px) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(161, 161, 170, 0.25);
+    border-radius: 3px;
+  }
+  .dark ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 0px;
+    height: 0px;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+input[type="range"] {
+  accent-color: var(--omni-electric-blue, currentColor);
+}
+
+/* ==========================================================================
+   OmniTube Authentic YouTube Typography (Roboto Everywhere Inside OmniTube)
+   ========================================================================== */
+[data-testid="youtube-hifi-standalone-portal"],
+[data-testid="yt-settings-modal"],
+[data-testid="yt-auth-modal"],
+[data-testid="yt-share-sheet"] {
+  --font-display: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --font-sans: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --font-num: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  font-feature-settings: normal;
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-testid="youtube-hifi-standalone-portal"] h1,
+[data-testid="youtube-hifi-standalone-portal"] h2,
+[data-testid="youtube-hifi-standalone-portal"] h3,
+[data-testid="youtube-hifi-standalone-portal"] h4,
+[data-testid="youtube-hifi-standalone-portal"] button,
+[data-testid="youtube-hifi-standalone-portal"] input,
+[data-testid="youtube-hifi-standalone-portal"] textarea,
+[data-testid="youtube-hifi-standalone-portal"] .font-display,
+[data-testid="youtube-hifi-standalone-portal"] .font-num,
+[data-testid="youtube-hifi-standalone-portal"] .font-mono,
+[data-testid="youtube-hifi-standalone-portal"] .tabular-nums,
+[data-testid="yt-settings-modal"] h1,
+[data-testid="yt-settings-modal"] h2,
+[data-testid="yt-settings-modal"] h3,
+[data-testid="yt-auth-modal"] h3,
+[data-testid="yt-share-sheet"] h3 {
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  letter-spacing: normal;
+}
+
+[data-testid="youtube-hifi-standalone-portal"] p,
+[data-testid="youtube-hifi-standalone-portal"] span,
+[data-testid="youtube-hifi-standalone-portal"] label,
+[data-testid="youtube-hifi-standalone-portal"] li {
+  letter-spacing: normal;
+}
+
+/* ==========================================================================
+   OmniTube Clean Flat Dark Matte & Frosted Surface System (YouTube 2026)
+   No bulky 3D embossed glass ("kính nổi khối"), pure dark obsidian surfaces,
+   subtle flat frosted pill on active tab, crisp AAA typography.
+   ========================================================================== */
+.yt-liquid-glass {
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: none;
+}
+
+.yt-liquid-glass:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.yt-liquid-glass-bar {
+  background: rgba(15, 15, 15, 0.9);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* Top navigation shell: sleek Smoked Glass (#101828, 30%, blur 16px, saturate 120%) */
+.yt-mobile-frosted-header {
+  background: rgba(16, 24, 40, 0.3);
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  border: none;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
+}
+
+/* Watch Ambient Mode top navigation bar: seamless borderless video color reflection */
+.yt-top-nav-ambient-watch {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 24, 40, 0.34) 0%,
+    rgba(16, 24, 40, 0.14) 100%
+  );
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  border: none;
+}
+
+/* Sleek Smoked Glass floating bottom dock (#101828 @ 30%, blur 16px, saturate 120%) */
+.yt-liquid-glass-dock {
+  background: rgba(16, 24, 40, 0.3);
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+/* Subtle gentle entrance micro-animation for watch panels & popovers */
+@keyframes ytSoftEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.yt-soft-enter {
+  animation: ytSoftEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth docked mobile sheet opening rise (Details / Comments / Share) */
+@keyframes ytSheetRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.yt-sheet-rise {
+  animation: ytSheetRise 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Staggered rising entrance for stats & details cards ("số dần trồi lên") */
+@keyframes ytStatRise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.yt-stat-rise {
+  animation: ytStatRise 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Symmetric landscape video stage centering (compensates asymmetric camera-cutout safe-area insets) */
+.yt-landscape-center-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline: auto;
+  padding-left: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  padding-right: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  box-sizing: border-box;
+}
+
+/* Force dead-center horizontal alignment in native fullscreen on notched/punch-hole phones */
+[data-testid="yt-custom-player"]:fullscreen,
+[data-testid="yt-custom-player"]:-webkit-full-screen,
+[data-testid="yt-native-video-box"]:fullscreen,
+[data-testid="yt-native-video-box"]:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #000000 !important;
+  padding-left: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) !important;
+  padding-right: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) !important;
+  box-sizing: border-box !important;
+}
+
+iframe:fullscreen,
+iframe:-webkit-full-screen {
+  position: fixed !important;
+  inset: 0 !important;
+  margin: auto !important;
+  width: calc(100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))) !important;
+  height: 100dvh !important;
+  max-width: 100vw !important;
+  background: #000000 !important;
+}
+
+/* Smooth bidirectional scroll-reveal for cards across OmniTube (GPU-only, releases will-change once revealed) */
+.yt-watch-card-reveal {
+  opacity: 0;
+  transition:
+    opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+  contain: layout style;
+}
+
+.yt-watch-card-reveal.yt-scroll-origin-bottom {
+  transform: translate3d(0, 12px, 0) scale(0.992);
+}
+
+.yt-watch-card-reveal.yt-scroll-origin-top {
+  transform: translate3d(0, -10px, 0) scale(0.992);
+}
+
+.yt-watch-card-reveal.yt-watch-card-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: auto;
+}
+
+/* Crisp GPU-only floating menu & popover entrance (used by YouTubeFloatingMenu portal) */
+@keyframes ytMenuPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.yt-menu-pop {
+  animation: ytMenuPop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth editorial page/tab transition (backwards fill clears transform after finish so position:sticky never breaks) */
+@keyframes ytPageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.yt-page-enter {
+  animation: ytPageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Silky 100% GPU-composited Watch detach toward corner MiniPlayer (ZERO border-radius repaint!) */
+@keyframes ytWatchDetachToMini {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0.78;
+    transform: translate3d(var(--detach-tx, 14%), var(--detach-ty, 18%), 0) scale(var(--detach-scale, 0.74));
+  }
+}
+
+.yt-watch-detach-to-mini {
+  animation: ytWatchDetachToMini 340ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* Continuous FLIP-guided GPU MiniPlayer landing glide (zero jump, pure translate3d + scale) */
+@keyframes ytMiniGlideIn {
+  0% {
+    opacity: 0.82;
+    transform: translate3d(var(--mini-from-x, -36px), var(--mini-from-y, -72px), 0)
+      scale(var(--mini-from-scale, 1.16));
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.yt-mini-glide-in {
+  animation: ytMiniGlideIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-soft-enter,
+  .yt-sheet-rise,
+  .yt-stat-rise,
+  .yt-menu-pop,
+  .yt-page-enter,
+  .yt-watch-detach-to-mini,
+  .yt-mini-glide-in {
+    animation: none !important;
+  }
+  .yt-watch-card-reveal,
+  .yt-watch-card-reveal.yt-scroll-origin-bottom,
+  .yt-watch-card-reveal.yt-scroll-origin-top,
+  .yt-watch-card-reveal.yt-watch-card-revealed {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+.yt-liquid-glass-pill {
+  background: rgba(255, 255, 255, 0.085);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.yt-liquid-glass-pill:hover {
+  background: rgba(255, 255, 255, 0.145);
+}
+
+/* Crisp flat active category chip */
+.yt-liquid-glass-pill-active {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.yt-liquid-glass-sheet {
+  background: rgba(18, 18, 20, 0.96);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: none;
+}
+
+/* Clean matte frosted popover with crisp AAA text readability */
+.yt-liquid-glass-popover {
+  background: rgba(24, 24, 28, 0.96);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.72);
+}
+
+/* Subtle cinema-calibrated 32-bit Deep Color visual clarity mastering */
+.yt-video-32bit-master {
+  filter: contrast(1.035) saturate(1.075) brightness(1.012);
+  will-change: filter;
+}
+
+/* Active track 3-bar white equalizer inside Dedicated Queue Panel (GPU scaleY, zero layout reflow!) */
+@keyframes ytEqPulse {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.yt-eq-bar-1,
+.yt-eq-bar-2,
+.yt-eq-bar-3 {
+  height: 100%;
+  transform-origin: bottom center;
+}
+
+.yt-eq-bar-1 {
+  animation: ytEqPulse 0.78s ease-in-out infinite;
+}
+
+.yt-eq-bar-2 {
+  animation: ytEqPulse 0.62s ease-in-out 0.16s infinite;
+}
+
+.yt-eq-bar-3 {
+  animation: ytEqPulse 0.86s ease-in-out 0.32s infinite;
+}
+
+/* ==========================================================================
+   Spotify-Meets-Editorial Motion Primitives (100% GPU transform/opacity)
+   ========================================================================== */
+@keyframes spModalEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sp-modal-enter {
+  animation: spModalEnter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes spBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sp-backdrop-fade {
+  animation: spBackdropFade 200ms ease-out both;
+}
+
+@keyframes spTrackStagger {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 9px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes spTrackStaggerNext {
+  0% {
+    opacity: 0.16;
+    transform: translate3d(12px, 2px, 0) scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes spTrackStaggerPrev {
+  0% {
+    opacity: 0.16;
+    transform: translate3d(-12px, 2px, 0) scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sp-stagger-row {
+  animation: spTrackStagger 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--sp-delay, calc(min(var(--sp-i, 0), 10) * 22ms));
+}
+
+[data-switch-dir="next"] .sp-stagger-row {
+  animation-name: spTrackStaggerNext;
+  animation-duration: 240ms;
+}
+
+[data-switch-dir="prev"] .sp-stagger-row {
+  animation-name: spTrackStaggerPrev;
+  animation-duration: 240ms;
+}
+
+/* Smooth crossfade + subtle directional glide when switching active playlist or album hero header */
+@keyframes spCollectionHeroEnter {
+  0% {
+    opacity: 0.25;
+    transform: translate3d(0, 7px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes spCollectionHeroNext {
+  0% {
+    opacity: 0.36;
+    transform: translate3d(12px, 0, 0) scale(0.994);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes spCollectionHeroPrev {
+  0% {
+    opacity: 0.36;
+    transform: translate3d(-12px, 0, 0) scale(0.994);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sp-collection-hero-enter {
+  animation: spCollectionHeroEnter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sp-collection-hero-enter[data-switch-dir="next"] {
+  animation-name: spCollectionHeroNext;
+  animation-duration: 230ms;
+}
+
+.sp-collection-hero-enter[data-switch-dir="prev"] {
+  animation-name: spCollectionHeroPrev;
+  animation-duration: 230ms;
+}
+
+@keyframes spAmbientWashFade {
+  0% {
+    opacity: 0.14;
+  }
+  100% {
+    opacity: 0.38;
+  }
+}
+
+.sp-ambient-wash-fade {
+  animation: spAmbientWashFade 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Staggered horizontal card cascade when switching or refreshing playlist/album shelves */
+@keyframes spCardStagger {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.986);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sp-card-stagger {
+  animation: spCardStagger 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--sp-delay, calc(min(var(--sp-i, 0), 8) * 32ms));
+}
+
+/* Signature Spotify emerald Play FAB hover-glide transition */
+.sp-play-fab {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease-out,
+    background-color 160ms ease-out,
+    box-shadow 220ms ease-out;
+}
+
+.sp-card-surface {
+  transition:
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-card-surface:active {
+  transform: scale(0.988);
+}
+
+/* Crisp ambient mode toggle transition */
+.sp-ambient-icon {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out;
+}
+
+/* Depth-Focus Horizontal Music Carousel (60fps GPU-composited scale, blur & focus bloom) */
+.music-depth-card {
+  will-change: transform, opacity;
+  transform-origin: center center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition:
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.music-depth-card[data-depth-focused="true"] {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 22px 46px -14px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* Bloom the focused card's Play FAB smoothly without !important so hover/active tactile scales work! */
+.music-depth-card[data-depth-focused="true"] .music-depth-fab {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .music-depth-card[data-depth-focused="true"] .music-depth-fab:hover {
+    transform: translate3d(0, -1px, 0) scale(1.07);
+    box-shadow: 0 12px 28px rgba(30, 215, 96, 0.36);
+  }
+}
+
+.music-depth-card[data-depth-focused="true"] .music-depth-fab:active {
+  transform: translate3d(0, 0, 0) scale(0.94);
+}
+
+.music-depth-card[data-depth-passed="true"] {
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   OmniTube Tactile Icon Micro-Interactions (WAAPI Springs + Pointer-Fine Hover)
+   ========================================================================== */
+.omni-icon-hover-slot {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center center;
+}
+
+.omni-icon-glyph {
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out;
+  will-change: transform;
+  transform-origin: center center;
+}
+
+/* Hover micro-choreography strictly on fine-pointer mouse devices (prevents sticky tilted icons on touchscreens!) */
+@media (hover: hover) and (pointer: fine) {
+  button:hover .omni-icon-hover-like,
+  [role="button"]:hover .omni-icon-hover-like {
+    transform: translate3d(0, -1px, 0) rotate(-7deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-dislike,
+  [role="button"]:hover .omni-icon-hover-dislike {
+    transform: translate3d(0, 1px, 0) rotate(7deg) scale(1.06);
+  }
+
+  button:hover .omni-icon-hover-bell,
+  [role="button"]:hover .omni-icon-hover-bell {
+    transform: rotate(-9deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-share,
+  [role="button"]:hover .omni-icon-hover-share {
+    transform: translate3d(1.5px, -1px, 0) rotate(-5deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-ambient,
+  [role="button"]:hover .omni-icon-hover-ambient {
+    transform: rotate(22deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-clock,
+  [role="button"]:hover .omni-icon-hover-clock {
+    transform: rotate(-12deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-download,
+  [role="button"]:hover .omni-icon-hover-download {
+    transform: translate3d(0, 1.5px, 0) scale(1.06);
+  }
+
+  button:hover .omni-icon-hover-repeat,
+  [role="button"]:hover .omni-icon-hover-repeat {
+    transform: rotate(36deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-theater,
+  [role="button"]:hover .omni-icon-hover-theater {
+    transform: scaleX(1.1);
+  }
+
+  button:hover .omni-icon-hover-plus,
+  [role="button"]:hover .omni-icon-hover-plus {
+    transform: rotate(90deg) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-play,
+  [role="button"]:hover .omni-icon-hover-play {
+    transform: translate3d(1px, 0, 0) scale(1.09);
+  }
+
+  button:hover .omni-icon-hover-lift,
+  [role="button"]:hover .omni-icon-hover-lift {
+    transform: translate3d(0, -1px, 0) scale(1.08);
+  }
+
+  button:hover .omni-icon-hover-more,
+  [role="button"]:hover .omni-icon-hover-more {
+    transform: scale(1.08);
+  }
+}
+
+button:active [data-icon-animating="false"] .omni-icon-glyph,
+[role="button"]:active [data-icon-animating="false"] .omni-icon-glyph {
+  transform: scale(0.9);
+  transition-duration: 90ms;
+}
+
+/* Crisp Editorial Radial Micro-Spark Burst & Soft Hairline Ring (Single smooth deceleration curve) */
+@keyframes omniBurstRing {
+  0% {
+    opacity: 0.62;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.58);
+  }
+}
+
+.omni-icon-ring {
+  position: absolute;
+  border-radius: 9999px;
+  border-width: 1.5px;
+  border-style: solid;
+  pointer-events: none;
+  animation: omniBurstRing 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes omniBurstSpark {
+  0% {
+    opacity: 0.92;
+    transform: rotate(var(--spark-angle, 0deg)) translate3d(0, -5px, 0) scaleY(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--spark-angle, 0deg)) translate3d(0, calc(-1 * var(--spark-dist, 15px)), 0) scaleY(0.25);
+  }
+}
+
+.omni-icon-spark {
+  position: absolute;
+  width: var(--spark-thick, 1.7px);
+  height: var(--spark-len, 4.5px);
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: omniBurstSpark 410ms cubic-bezier(0.16, 1, 0.3, 1) var(--spark-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+
+/* ==========================================================================
+   Mochy Music 8.5.2 Motion Primitives (100% GPU transform/opacity)
+   ========================================================================== */
+@keyframes mochyVinylSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mochy-vinyl-spin {
+  animation: mochyVinylSpin 24s linear infinite;
+  will-change: transform;
+}
+
+@keyframes mochyViewEnter {
+  0% {
+    opacity: 0;
+    filter: blur(12px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+/* Optical blur-dissolve entrance (no forwards lock so mobile backdrop-filter on children stays intact) */
+.mochy-view-enter {
+  animation: mochyViewEnter 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mochyStaggerIn {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mochy-stagger-in {
+  animation: mochyStaggerIn 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--mochy-i, 0), 10) * 30ms);
+}
+
+@keyframes mochyStageBlurEnter {
+  0% {
+    opacity: 0;
+    filter: blur(14px);
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+
+.mochy-stage-blur-enter {
+  animation: mochyStageBlurEnter 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mochyCoverBlurIn {
+  0% {
+    opacity: 0.35;
+    filter: blur(10px);
+    transform: scale(1.045);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+
+.mochy-cover-blur-in {
+  animation: mochyCoverBlurIn 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mochy-dot-matrix {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.11) 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+}
+
+.mochy-gacha-reel {
+  transition: transform 920ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.mochy-title-fade {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%);
+}
+
+@keyframes mochyDiceRoll {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  45% {
+    transform: rotate(210deg) scale(1.16);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+.mochy-dice-rolling {
+  animation: mochyDiceRoll 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mochy-lyrics-mask {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 86%, transparent 100%);
+}
+
+@keyframes mochyInterludePulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.mochy-interlude-dot {
+  animation: mochyInterludePulse 1.35s ease-in-out infinite;
+}
+
+@keyframes mochyEqWave {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.mochy-eq-bar {
+  transform-origin: bottom center;
+  animation: mochyEqWave 0.78s ease-in-out infinite;
+}
+
+/* Mochy progressive masked top blur header (Pure OLED Black #000000 fade) */
+.mochy-top-blur-bar {
+  position: sticky;
+  top: 0;
+  isolation: isolate;
+}
+
+.mochy-top-blur-bar::before {
+  content: '';
+  position: absolute;
+  inset: -16px -24px -18px -24px;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.92) 0%,
+    rgba(0, 0, 0, 0.62) 62%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 68%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 68%, transparent 100%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Smooth pure-gradient bottom scrim behind floating Liquid Glass dock (Pure Black, NO nested backdrop-filter) */
+.mochy-bottom-blur-scrim {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.58) 52%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* Auto-swipe active progress indicator bar for Omni Music Hero Carousel */
+@keyframes omniHeroProgress {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+/* Native Mobile-First Music Typography: Plus Jakarta Sans + Tight -0.02em Headings + Tabular Numerals */
+.omni-media-font {
+  font-family: 'Plus Jakarta Sans', 'Inter', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.omni-media-font h1,
+.omni-media-font h2,
+.omni-media-font h3,
+.omni-media-font h4,
+.font-display-rounded {
+  font-family: 'Plus Jakarta Sans', 'Inter', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.omni-media-font .font-mono,
+.font-num-rounded {
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+.font-playful-rounded {
+  font-family: 'Plus Jakarta Sans', 'Inter', 'Be Vietnam Pro', sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Hide default scrollbars inside Omni Music for an authentic native mobile app feel */
+[data-testid="omni-music-root"],
+[data-testid="omni-music-root"] *,
+[data-testid="omni-music-fullscreen-player"],
+[data-testid="omni-music-fullscreen-player"] * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+[data-testid="omni-music-root"]::-webkit-scrollbar,
+[data-testid="omni-music-root"] *::-webkit-scrollbar,
+[data-testid="omni-music-fullscreen-player"]::-webkit-scrollbar,
+[data-testid="omni-music-fullscreen-player"] *::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth 800ms Ambient Cover Crossfade on Track Switch */
+@keyframes mochyAmbientFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.68;
+  }
+}
+
+.mochy-ambient-fade-in {
+  animation: mochyAmbientFadeIn 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Ambient Mesh Lighting Layer directly behind frosted glass cards on Obsidian Dark #09090B */
+.omni-ambient-mesh {
+  -webkit-filter: blur(76px) saturate(170%);
+  filter: blur(76px) saturate(170%);
+  opacity: 0.48;
+  transition:
+    background 800ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 800ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ============================================================================
+   MOBILE-SAFE LIQUID GLASS ARCHITECTURE (Rules 1-4):
+   1. Always dual -webkit-backdrop-filter + backdrop-filter
+   2. Zero nested backdrop-filter (children use .mochy-nested-pill / .mochy-nested-card)
+   3. Dedicated ::before backdrop layer (position: absolute; inset: 0; z-index: -1)
+      separated from animated/overflowing content so mobile Brave/Chrome/Safari never drop blur
+   4. Tactile rgba(24, 24, 28, 0.55) frosted fill + micro noise grain + crisp 1px specular rim
+   ============================================================================ */
+@layer base {
+  :where(.mochy-liquid-glass, .mochy-liquid-glass-surface, .mochy-glass-dock, .mochy-liquid-pill, .mochy-drawer-glass):not(.fixed):not(.absolute):not(.sticky) {
+    position: relative;
+  }
+}
+
+.mochy-liquid-glass,
+.mochy-liquid-glass-surface {
+  isolation: isolate;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 20px 44px -18px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.mochy-liquid-glass::before,
+.mochy-liquid-glass-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: rgba(24, 24, 28, 0.55);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+/* Floating Frosted Mini-Player, Style Switcher & Navigation Dock Pill */
+.mochy-glass-dock {
+  isolation: isolate;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 18px 40px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.mochy-glass-dock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: rgba(24, 24, 28, 0.64);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.015) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+/* Full-Height Frosted Drawer Overlay (Lyrics & Queue) — Isolated ::before Blur Layer */
+.mochy-drawer-glass {
+  isolation: isolate;
+  background: transparent;
+}
+
+.mochy-drawer-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: rgba(14, 14, 18, 0.68);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.05) 0%, transparent 55%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+}
+
+/* Active Pill Bubble inside Navigation Dock (Rule 2: No nested backdrop-filter) */
+.mochy-liquid-pill-active {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Standalone Frosted Glass Filter Pills & Utility Controls (Separated ::before backdrop) */
+.mochy-liquid-pill {
+  isolation: isolate;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.mochy-liquid-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: rgba(24, 24, 28, 0.55);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mochy-liquid-pill:hover::before {
+  background-color: rgba(38, 38, 44, 0.72);
+}
+
+.mochy-liquid-pill:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Rule 2: Crisp Translucent Controls & Cards INSIDE an already-blurred parent (ZERO nested backdrop-filter) */
+.mochy-nested-pill {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mochy-nested-pill:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.mochy-nested-card {
+  background: rgba(24, 24, 28, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 12px 28px -14px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Rule 2 Safety Guardrail: Never allow nested backdrop-filter inside any glass parent */
+.mochy-liquid-glass .mochy-liquid-pill::before,
+.mochy-liquid-glass-surface .mochy-liquid-pill::before,
+.mochy-glass-dock .mochy-liquid-pill::before,
+.mochy-drawer-glass .mochy-liquid-pill::before,
+.mochy-drawer-glass .mochy-liquid-glass-surface::before,
+.mochy-drawer-glass .mochy-liquid-glass::before,
+.mochy-top-blur-bar .mochy-liquid-pill::before,
+.mochy-top-blur-bar .mochy-glass-dock::before {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+/* Tactile Native Press Feedback on Every Interactive Button inside Omni Music */
+[data-testid="omni-music-root"] button,
+[data-testid="omni-music-fullscreen-player"] button {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="omni-music-root"] button:active,
+[data-testid="omni-music-fullscreen-player"] button:active {
+  transform: scale(0.95);
+}
+
+/* Bottom Sheet Optical Blur-Glide Open / Close (No forwards on enter so child backdrop-filter works on mobile!) */
+@keyframes mochySheetSlideUp {
+  0% {
+    opacity: 0;
+    filter: blur(16px);
+    transform: translate3d(0, 32px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mochySheetSlideDown {
+  0% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translate3d(0, 36px, 0) scale(0.985);
+  }
+}
+
+.mochy-sheet-enter {
+  animation: mochySheetSlideUp 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mochy-sheet-exit {
+  animation: mochySheetSlideDown 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Apple Music Cover Artwork Play/Pause Spring Scale Physics (400ms) */
+.mochy-cover-physics {
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* Smooth Vertical Edge Soft Fade Mask (16%..84%) for Lyrics Scroll Canvas */
+.mochy-lyrics-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%);
+}
+
+/* Apple Music / Mochy Progressive Depth-of-Field Lyrics (Left-Anchored, 0.6s Liquid Spring Curve) */
+.mochy-lyric-line {
+  text-align: left;
+  transform-origin: left center;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+  transition:
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    text-shadow 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, filter, opacity;
+}
+
+/* Distance = 0 (Active Line): Pure white, crisp focus, soft contained halo (never clips scrollport left edge) */
+.mochy-lyric-line[data-lyric-distance="active"] {
+  color: #ffffff;
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1.045);
+  text-shadow: 0 2px 14px rgba(255, 255, 255, 0.22);
+}
+
+/* Distance = 1 (Immediately Adjacent Above/Below): Soft depth-of-field blur */
+.mochy-lyric-line[data-lyric-distance="near"] {
+  color: #ffffff;
+  opacity: 0.44;
+  filter: blur(1.1px);
+  transform: scale(0.985);
+  text-shadow: none;
+}
+
+/* Distance >= 2 (Further Lines): Deeper atmospheric blur */
+.mochy-lyric-line[data-lyric-distance="far"] {
+  color: #ffffff;
+  opacity: 0.21;
+  filter: blur(2.6px);
+  transform: scale(0.955);
+  text-shadow: none;
+}
+
+/* Smart Manual Scroll Browsing (3.5s): Temporarily dissolve blur on all lines for effortless reading */
+[data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="near"],
+[data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="far"] {
+  filter: blur(0px);
+  opacity: 0.72;
+  transform: scale(0.99);
+}
+
+[data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="active"] {
+  filter: blur(0px);
+  opacity: 1;
+  transform: scale(1.03);
+}
+
+/* Fine-pointer hover clarity for desktop seeking */
+@media (hover: hover) and (pointer: fine) {
+  .mochy-lyric-line[data-active-lyric="false"]:hover,
+  .mochy-lyric-line[data-active-lyric="false"]:focus-visible {
+    opacity: 0.88;
+    filter: blur(0px);
+  }
+}
+
+/* Tactile Tap-to-Seek Press Physics */
+[data-testid="omni-music-fullscreen-player"] .mochy-lyric-line:active {
+  transform: scale(0.975);
+  transition-duration: 120ms;
+}
+
+/* Instrumental Interlude (>5s) Rhythmic 3-Dot Breathing Animation */
+@keyframes mochyInterludeBreath {
+  0%, 100% {
+    opacity: 0.3;
+    transform: translate3d(0, 0, 0) scale(0.84);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.18);
+  }
+}
+
+.mochy-interlude-breath-dot {
+  animation: mochyInterludeBreath 1.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Continuous Smoothstep Luminous Wave Token Glide (Crisp 60fps on CJK, Vietnamese & English — Zero Stiff Jumping!) */
+.mochy-lyric-token {
+  display: inline-block;
+  color: #ffffff;
+  transition:
+    opacity 260ms linear,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+@keyframes mochyLyricLineReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
+.mochy-lyric-spotlight-enter {
+  animation: mochyLyricLineReveal 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-eq-bar-1,
+  .yt-eq-bar-2,
+  .yt-eq-bar-3,
+  .sp-modal-enter,
+  .sp-backdrop-fade,
+  .sp-stagger-row,
+  .sp-collection-hero-enter,
+  .sp-ambient-wash-fade,
+  .sp-card-stagger,
+  .omni-icon-ring,
+  .omni-icon-spark,
+  .mochy-vinyl-spin,
+  .mochy-view-enter,
+  .mochy-stagger-in,
+  .mochy-stage-blur-enter,
+  .mochy-cover-blur-in,
+  .mochy-lyric-spotlight-enter,
+  .mochy-dice-rolling,
+  .mochy-interlude-dot,
+  .mochy-eq-bar,
+  .mochy-sheet-enter,
+  .mochy-sheet-exit {
+    animation: none !important;
+  }
+  .sp-play-fab,
+  .sp-card-surface,
+  .sp-ambient-icon,
+  .music-depth-card,
+  .omni-icon-hover-slot,
+  .omni-icon-glyph,
+  .mochy-gacha-reel,
+  .omni-ambient-mesh,
+  .mochy-cover-physics,
+  .mochy-lyric-line,
+  .mochy-lyric-token {
+    transition: none !important;
+  }
+  button:hover .omni-icon-hover-slot,
+  [role="button"]:hover .omni-icon-hover-slot,
+  button:hover .omni-icon-glyph,
+  [role="button"]:hover .omni-icon-glyph,
+  button:active .omni-icon-glyph,
+  [role="button"]:active .omni-icon-glyph,
+  [data-testid="omni-music-root"] button:active,
+  [data-testid="omni-music-fullscreen-player"] button:active {
+    transform: none !important;
+  }
+}
+
+
+
+
