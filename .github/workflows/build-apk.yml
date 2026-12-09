@@ -1,0 +1,122 @@
+name: Build OmniTube APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Tải mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cài đặt Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build mã nguồn web
+        run: |
+          if [ -f package.json ]; then
+            npm install --legacy-peer-deps
+            if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
+              npm run build
+            fi
+          else
+            npm init -y
+          fi
+
+          if [ -d "dist" ]; then
+            echo "WEB_DIR=dist" >> $GITHUB_ENV
+          elif [ -d "build" ]; then
+            echo "WEB_DIR=build" >> $GITHUB_ENV
+          else
+            mkdir -p www
+            find . -maxdepth 1 ! -name '.' ! -name '.git' ! -name '.github' ! -name 'node_modules' ! -name 'www' ! -name 'android' -exec cp -r {} www/ \;
+            echo "WEB_DIR=www" >> $GITHUB_ENV
+          fi
+
+      - name: Cài đặt Capacitor và cấu hình ứng dụng
+        run: |
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 --legacy-peer-deps
+          rm -f capacitor.config.ts capacitor.config.js
+          node -e '
+            const fs = require("fs");
+            const config = {
+              appId: "com.nhatdduy.omnitube",
+              appName: "OmniTube",
+              webDir: process.env.WEB_DIR,
+              plugins: {
+                CapacitorHttp: {
+                  enabled: true
+                }
+              },
+              server: {
+                androidScheme: "https",
+                cleartext: true
+              }
+            };
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(config, null, 2));
+          '
+
+      - name: Khởi tạo dự án Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Cấp quyền mạng và chạy nền cho Android
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(path, "utf8");
+
+            const permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.WAKE_LOCK",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS"
+            ];
+
+            const tagsToAdd = permissions
+              .filter(p => !xml.includes(p))
+              .map(p => `    <uses-permission android:name="${p}" />`)
+              .join("\n");
+
+            if (tagsToAdd) {
+              xml = xml.replace("<application", `${tagsToAdd}\n\n    <application`);
+            }
+
+            if (!xml.includes("android:usesCleartextTraffic")) {
+              xml = xml.replace("<application", `<application\n        android:usesCleartextTraffic="true"`);
+            }
+
+            fs.writeFileSync(path, xml, "utf8");
+          '
+
+      - name: Đóng gói file APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Xuất file APK thành phẩm
+        uses: actions/upload-artifact@v4
+        with:
+          name: OmniTube-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          
