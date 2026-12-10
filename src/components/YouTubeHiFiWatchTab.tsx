@@ -536,6 +536,7 @@ interface YouTubeHiFiWatchTabProps {
   lang: Lang;
   soundOn: boolean;
   showToast: (msg: string, ms?: number) => void;
+  musicOnly?: boolean;
   media: YTResolvedWatchMedia | null;
   loading: boolean;
   searchResults: YTWatchItem[];
@@ -550,6 +551,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   lang,
   soundOn,
   showToast,
+  musicOnly = false,
   media,
   loading,
   searchResults,
@@ -572,7 +574,9 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   const [iconPulses, pulseIcon] = useIconPulseMap();
 
   // Authentic YouTube Navigation State (Distinct Desktop Web vs Tablet iPad vs Mobile App)
-  const [activeView, setActiveView] = useState<YTNavView>('home');
+  const [activeView, setActiveView] = useState<YTNavView>(() =>
+    musicOnly ? 'omniMusic' : 'home'
+  );
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1200 : true
   );
@@ -2217,12 +2221,14 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
 
   // Load fresh diverse YouTube Home feed + Shorts shelf + Vietnamese-dubbed foreign shelf + YouTube Music on first open
   useEffect(() => {
-    void loadFreshHomeFeed(homeFeedSeedRef.current);
-    void loadShortsFeed(shortsSeedRef.current);
-    void loadVietnameseDubbedFeed('shelf', vnDubbedSeedRef.current);
+    if (!musicOnly) {
+      void loadFreshHomeFeed(homeFeedSeedRef.current);
+      void loadShortsFeed(shortsSeedRef.current);
+      void loadVietnameseDubbedFeed('shelf', vnDubbedSeedRef.current);
+    }
     void loadHomeMusicMixes(0, getMusicDateKey());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [musicOnly]);
 
   const lastHandledPlayRef = useRef<{ videoId: string; title: string } | null>(null);
 
@@ -3917,7 +3923,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       )}
 
       {/* 1. Unified YouTube Header: Ambient Video Color Reflection in Watch Mode / Hidden on Mobile Shorts & Channel / Flat Dark in Browse */}
-      <div
+      {!musicOnly && <div
         data-testid="yt-mobile-top-nav-shell"
         data-collapsed={isMobileTopNavCollapsed ? 'true' : 'false'}
         data-ambient={activeView === 'watch' && ambientModeEnabled && Boolean(activeAmbientThumb) ? 'true' : 'false'}
@@ -4595,12 +4601,12 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
             </button>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* 2. Body Shell: Authentic YouTube Web Left Guide (NO z-0 trap so fixed z-[80] MiniPlayer always floats above nav bars!) */}
       <div className="flex-1 flex min-h-0 relative">
         {/* Desktop Persistent Collapsible Left Guide — Refined Obsidian Rail */}
-        {activeView !== 'watch' && (
+        {!musicOnly && activeView !== 'watch' && (
           <aside
             data-testid="yt-left-nav-sidebar"
             className={`hidden md:flex flex-col bg-[#0a0a0d] shrink-0 transition-[width] duration-200 ${
@@ -5054,8 +5060,10 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
                 onSaveTrackToPlaylist={handleOpenSaveTrackToMusicPlaylist}
                 onOpenSavedPlaylist={(pl) => setActiveSavedPlaylistId(pl.id)}
                 onCreateSavedPlaylist={() => handleOpenCurateMusicPlaylist()}
-                onOpenVideoInOmniTube={(video) => handlePlayVideoItem(video, 0)}
-                onBackToOmniTube={() => navigateTo('home')}
+                onOpenVideoInOmniTube={
+                  musicOnly ? undefined : (video) => handlePlayVideoItem(video, 0)
+                }
+                onBackToOmniTube={musicOnly ? undefined : () => navigateTo('home')}
                 onPlaybackStarted={() => {
                   setMiniPlayerActive(false);
                 }}
@@ -7714,7 +7722,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       </div>
 
       {/* 3. Floating Mochy-Inspired Liquid Glass Capsule Bottom Dock (Mobile) — Auto-hides in Watch & Omni Music so there is never a double bottom bar */}
-      {typeof document !== 'undefined' &&
+      {!musicOnly && typeof document !== 'undefined' &&
         createPortal(
           <nav
             data-testid="yt-mobile-bottom-nav"

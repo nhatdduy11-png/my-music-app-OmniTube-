@@ -35,6 +35,7 @@ const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14;
 const PROVIDER_TIMEOUT_MS = 4000;
 
 export const DEFAULT_LYRICS_PROVIDERS: LyricsProvider[] = [
+  { id: 'youtube-music', label: 'YouTube Music', enabled: true },
   { id: 'youlyplus', label: 'YouLyPlus', enabled: true },
   { id: 'lyricsplus', label: 'LyricsPlus', enabled: true },
   { id: 'simpmusic', label: 'SimpMusic', enabled: true },
@@ -42,7 +43,6 @@ export const DEFAULT_LYRICS_PROVIDERS: LyricsProvider[] = [
   { id: 'lrc-red', label: 'lrc.red', enabled: true },
   { id: 'lrclib', label: 'LrcLib', enabled: true },
   { id: 'youtube-captions', label: 'YouTube Subtitle', enabled: true },
-  { id: 'youtube-music', label: 'YouTube Music', enabled: true },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
