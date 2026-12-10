@@ -85,6 +85,79 @@ export interface RealYouTubePlaylist {
   privacy?: string;
 }
 
+function isStoredWatchHistory(value: unknown): value is SyncedWatchHistoryRecord {
+  return (
+    isRecord(value) &&
+    typeof value.videoId === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.author === 'string' &&
+    typeof value.authorAvatar === 'string' &&
+    typeof value.cover === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.duration === 'number' &&
+    Number.isFinite(value.duration) &&
+    typeof value.watchedSeconds === 'number' &&
+    Number.isFinite(value.watchedSeconds) &&
+    typeof value.updatedAtMs === 'number' &&
+    Number.isFinite(value.updatedAtMs)
+  );
+}
+
+function isStoredSavedVideo(value: unknown): value is SyncedSavedVideoRecord {
+  return (
+    isRecord(value) &&
+    typeof value.videoId === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.author === 'string' &&
+    typeof value.authorAvatar === 'string' &&
+    typeof value.cover === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.duration === 'number' &&
+    Number.isFinite(value.duration) &&
+    typeof value.updatedAtMs === 'number' &&
+    Number.isFinite(value.updatedAtMs)
+  );
+}
+
+function isStoredSubscription(value: unknown): value is SyncedSubscriptionRecord {
+  return (
+    isRecord(value) &&
+    typeof value.channelId === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.handle === 'string' &&
+    typeof value.avatar === 'string' &&
+    typeof value.subscriberText === 'string' &&
+    typeof value.verified === 'boolean' &&
+    typeof value.updatedAtMs === 'number' &&
+    Number.isFinite(value.updatedAtMs)
+  );
+}
+
+function isStoredYouTubeChannel(value: unknown): value is RealYouTubeChannelProfile {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.handle === 'string' &&
+    typeof value.avatar === 'string' &&
+    (value.syncMode === 'oauth' || value.syncMode === 'handle') &&
+    typeof value.syncedAtMs === 'number' &&
+    Number.isFinite(value.syncedAtMs)
+  );
+}
+
+function isStoredYouTubePlaylist(value: unknown): value is RealYouTubePlaylist {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.thumbnail === 'string' &&
+    typeof value.videoCount === 'number' &&
+    Number.isFinite(value.videoCount) &&
+    (value.privacy === undefined || typeof value.privacy === 'string')
+  );
+}
+
 function parseIso8601DurationSeconds(iso?: string): number {
   if (!iso || typeof iso !== 'string') return 0;
   const match = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
@@ -95,22 +168,27 @@ function parseIso8601DurationSeconds(iso?: string): number {
   return h * 3600 + m * 60 + s;
 }
 
-function readLocalObject<T>(key: string): T | null {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function readLocalObject<T>(key: string, isValid: (value: unknown) => value is T): T | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    return isValid(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-function readLocalArray<T>(key: string): T[] {
+function readLocalArray<T>(key: string, isValid: (value: unknown) => value is T): T[] {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(isValid) : [];
   } catch {
     return [];
   }
@@ -159,16 +237,16 @@ export function useYouTubeAccountSync(isVi: boolean, showToast: (msg: string, ms
   const [profileReady, setProfileReady] = useState(false);
 
   const [history, setHistory] = useState<SyncedWatchHistoryRecord[]>(() =>
-    readLocalArray<SyncedWatchHistoryRecord>(LOCAL_KEYS.HISTORY)
+    readLocalArray(LOCAL_KEYS.HISTORY, isStoredWatchHistory)
   );
   const [likedVideos, setLikedVideos] = useState<SyncedSavedVideoRecord[]>(() =>
-    readLocalArray<SyncedSavedVideoRecord>(LOCAL_KEYS.LIKED)
+    readLocalArray(LOCAL_KEYS.LIKED, isStoredSavedVideo)
   );
   const [watchLater, setWatchLater] = useState<SyncedSavedVideoRecord[]>(() =>
-    readLocalArray<SyncedSavedVideoRecord>(LOCAL_KEYS.WATCH_LATER)
+    readLocalArray(LOCAL_KEYS.WATCH_LATER, isStoredSavedVideo)
   );
   const [subscriptions, setSubscriptions] = useState<SyncedSubscriptionRecord[]>(() =>
-    readLocalArray<SyncedSubscriptionRecord>(LOCAL_KEYS.SUBS)
+    readLocalArray(LOCAL_KEYS.SUBS, isStoredSubscription)
   );
   const [historyPaused, setHistoryPaused] = useState<boolean>(() => {
     try {
@@ -179,10 +257,10 @@ export function useYouTubeAccountSync(isVi: boolean, showToast: (msg: string, ms
   });
 
   const [realYouTubeChannel, setRealYouTubeChannel] = useState<RealYouTubeChannelProfile | null>(
-    () => readLocalObject<RealYouTubeChannelProfile>(LOCAL_KEYS.REAL_YT_PROFILE)
+    () => readLocalObject(LOCAL_KEYS.REAL_YT_PROFILE, isStoredYouTubeChannel)
   );
   const [realYouTubePlaylists, setRealYouTubePlaylists] = useState<RealYouTubePlaylist[]>(() =>
-    readLocalArray<RealYouTubePlaylist>(LOCAL_KEYS.REAL_YT_PLAYLISTS)
+    readLocalArray(LOCAL_KEYS.REAL_YT_PLAYLISTS, isStoredYouTubePlaylist)
   );
   const [youtubeSyncBusy, setYoutubeSyncBusy] = useState(false);
   const [youtubeSyncError, setYoutubeSyncError] = useState<string | null>(null);
@@ -311,10 +389,10 @@ export function useYouTubeAccountSync(isVi: boolean, showToast: (msg: string, ms
         // Uses the same per-path queue + runTransaction so it can NEVER collide with live user writes.
         if (mergedForUidRef.current !== uid) {
           mergedForUidRef.current = uid;
-          const localHist = readLocalArray<SyncedWatchHistoryRecord>(LOCAL_KEYS.HISTORY).slice(0, 15);
-          const localLiked = readLocalArray<SyncedSavedVideoRecord>(LOCAL_KEYS.LIKED).slice(0, 20);
-          const localWL = readLocalArray<SyncedSavedVideoRecord>(LOCAL_KEYS.WATCH_LATER).slice(0, 20);
-          const localSubs = readLocalArray<SyncedSubscriptionRecord>(LOCAL_KEYS.SUBS).slice(0, 20);
+          const localHist = readLocalArray(LOCAL_KEYS.HISTORY, isStoredWatchHistory).slice(0, 15);
+          const localLiked = readLocalArray(LOCAL_KEYS.LIKED, isStoredSavedVideo).slice(0, 20);
+          const localWL = readLocalArray(LOCAL_KEYS.WATCH_LATER, isStoredSavedVideo).slice(0, 20);
+          const localSubs = readLocalArray(LOCAL_KEYS.SUBS, isStoredSubscription).slice(0, 20);
 
           for (const item of localHist) {
             if (cancelled) return;

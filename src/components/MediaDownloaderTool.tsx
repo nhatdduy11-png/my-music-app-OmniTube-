@@ -73,6 +73,25 @@ export interface MediaVaultItem {
   createdAt: string;
 }
 
+function isMediaVaultItem(value: unknown): value is MediaVaultItem {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Partial<MediaVaultItem>;
+  return (
+    typeof item.id === 'string' &&
+    typeof item.title === 'string' &&
+    typeof item.author === 'string' &&
+    (item.platform === 'youtube' || item.platform === 'tiktok') &&
+    typeof item.sourceUrl === 'string' &&
+    typeof item.thumbnail === 'string' &&
+    typeof item.filename === 'string' &&
+    typeof item.ext === 'string' &&
+    typeof item.size === 'number' &&
+    Number.isFinite(item.size) &&
+    (item.type === 'audio' || item.type === 'video' || item.type === 'image') &&
+    typeof item.createdAt === 'string'
+  );
+}
+
 const DSP_PRESET_LIST: {
   id: AudioDspPreset;
   labelVi: string;
@@ -856,8 +875,8 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
     try {
       const raw = localStorage.getItem('omni_media_vault_v1');
       if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed.slice(0, 20);
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter(isMediaVaultItem).slice(0, 20);
       }
     } catch {}
     return [];

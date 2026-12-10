@@ -29,8 +29,8 @@ import { YouTubeTikTokDownloaderTool } from './components/MediaDownloaderTool';
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
     try {
-      const saved = localStorage.getItem('omni_lang') as Lang;
-      return LANGUAGES.some((l) => l.code === saved) ? saved : 'vi';
+      const saved = localStorage.getItem('omni_lang');
+      return LANGUAGES.find((language) => language.code === saved)?.code ?? 'vi';
     } catch {
       return 'vi';
     }

@@ -466,13 +466,45 @@ const YOUTUBE_CATEGORIES = [
 const RECENT_SEARCH_KEY = 'omni_yt_recent_searches_v1';
 const INTEREST_PROFILE_KEY = 'omni_yt_interest_profile_v1';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 function loadInterestProfile(): UserInterestProfile {
   try {
     const raw = localStorage.getItem(INTEREST_PROFILE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && parsed.channels && parsed.topicWeights) {
-        return parsed as UserInterestProfile;
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        isRecord(parsed) &&
+        isRecord(parsed.channels) &&
+        isRecord(parsed.topicWeights) &&
+        Object.values(parsed.topicWeights).every(
+          (weight) => typeof weight === 'number' && Number.isFinite(weight)
+        )
+      ) {
+        const channels = Object.fromEntries(
+          Object.entries(parsed.channels).filter(
+            ([key, channel]) =>
+              Boolean(key) &&
+              isRecord(channel) &&
+              typeof channel.channelKey === 'string' &&
+              typeof channel.channelName === 'string' &&
+              typeof channel.score === 'number' &&
+              Number.isFinite(channel.score) &&
+              Array.isArray(channel.recentTopics) &&
+              channel.recentTopics.every((topic) => typeof topic === 'string') &&
+              typeof channel.lastInteractedAt === 'number' &&
+              Number.isFinite(channel.lastInteractedAt)
+          )
+        );
+        const topicWeights = Object.fromEntries(
+          Object.entries(parsed.topicWeights).filter(
+            ([topic, weight]) =>
+              Boolean(topic) && typeof weight === 'number' && Number.isFinite(weight)
+          )
+        );
+        return { ...createEmptyInterestProfile(), ...parsed, channels, topicWeights } as UserInterestProfile;
       }
     }
   } catch {}
@@ -484,8 +516,11 @@ function loadRecentSearches(): string[] {
     const raw = localStorage.getItem(RECENT_SEARCH_KEY);
     if (!raw)
       return ['Chú Ba Duy Kể Chuyện Ma', 'Truyện Ma Nguyễn Huy', 'MixiGaming', 'Review Phim Hay'];
-    const arr = JSON.parse(raw);
-    if (Array.isArray(arr) && arr.length > 0) return arr.slice(0, 8);
+    const arr: unknown = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      const searches = arr.filter((term): term is string => typeof term === 'string' && term.trim().length > 0);
+      if (searches.length > 0) return searches.slice(0, 8);
+    }
   } catch {}
   return ['Chú Ba Duy Kể Chuyện Ma', 'Truyện Ma Nguyễn Huy', 'MixiGaming', 'Review Phim Hay'];
 }
@@ -775,7 +810,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
     try {
       const raw = localStorage.getItem('omnitube_disliked_videos_v1');
       if (raw) {
-        const parsed = JSON.parse(raw);
+        const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
       }
     } catch {}
@@ -1387,8 +1422,23 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
     try {
       const rawLocal = localStorage.getItem(`omni_yt_local_comments_v1_${activeVideoId}`);
       if (rawLocal) {
-        const parsed = JSON.parse(rawLocal);
-        if (Array.isArray(parsed)) localTopComments = parsed;
+        const parsed: unknown = JSON.parse(rawLocal);
+        if (Array.isArray(parsed)) {
+          localTopComments = parsed.filter(
+            (comment): comment is YTRealComment =>
+              isRecord(comment) &&
+              typeof comment.id === 'string' &&
+              typeof comment.author === 'string' &&
+              typeof comment.authorAvatar === 'string' &&
+              typeof comment.text === 'string' &&
+              typeof comment.publishedTime === 'string' &&
+              typeof comment.likeCountText === 'string' &&
+              typeof comment.likeCount === 'number' &&
+              Number.isFinite(comment.likeCount) &&
+              typeof comment.replyCount === 'number' &&
+              Number.isFinite(comment.replyCount)
+          );
+        }
       }
     } catch {}
     if (localTopComments.length > 0) {
@@ -4722,7 +4772,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
                 ? 'overflow-y-auto no-scrollbar pb-0 bg-black'
                 : activeView === 'watch'
                 ? 'overflow-y-auto max-md:no-scrollbar max-md:pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-6'
-                : 'overflow-y-auto max-md:no-scrollbar max-md:pb-[calc(86px+env(safe-area-inset-bottom,0px))] md:pb-6'
+                : 'overflow-y-auto max-md:no-scrollbar max-md:pb-[calc(165px+env(safe-area-inset-bottom,0px))] md:pb-6'
             }`}
           >
             {/* Mobile Top Nav Offset Spacer (Exact 44px on Watch/Library/Expanded Search, 76px when Category Strip is shown + top safe area — 0px overlap) */}
@@ -4983,31 +5033,34 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
               </div>
             )}
 
-            {activeView === 'omniMusic' && (
-              <div
-                key="page-omni-music"
-                data-testid="yt-page-transition"
-                className="min-h-full yt-page-enter"
-              >
-                <OmniMusicTab
-                  lang={lang}
-                  dailyMusicCards={homeDailyMusicCards}
-                  musicMixes={homeMusicMixes}
-                  albums2026={homeAlbums2026}
-                  savedMusicPlaylists={savedMusicPlaylists}
-                  musicLoading={musicMixesLoading}
-                  onRefreshMusicFeed={handleRefreshDailyMusic}
-                  onSaveTrackToPlaylist={handleOpenSaveTrackToMusicPlaylist}
-                  onOpenSavedPlaylist={(pl) => setActiveSavedPlaylistId(pl.id)}
-                  onCreateSavedPlaylist={() => handleOpenCurateMusicPlaylist()}
-                  onOpenVideoInOmniTube={(video) => handlePlayVideoItem(video, 0)}
-                  onBackToOmniTube={() => navigateTo('home')}
-                  onPlaybackStarted={() => {
-                    setMiniPlayerActive(false);
-                  }}
-                />
-              </div>
-            )}
+            <div
+              key="page-omni-music"
+              data-testid="yt-page-transition"
+              aria-hidden={activeView !== 'omniMusic'}
+              className={`min-h-full yt-page-enter ${
+                activeView === 'omniMusic' ? '' : 'hidden'
+              }`}
+            >
+              <OmniMusicTab
+                lang={lang}
+                isActive={activeView === 'omniMusic'}
+                showMiniPlayer={activeView !== 'watch' && activeView !== 'shorts'}
+                dailyMusicCards={homeDailyMusicCards}
+                musicMixes={homeMusicMixes}
+                albums2026={homeAlbums2026}
+                savedMusicPlaylists={savedMusicPlaylists}
+                musicLoading={musicMixesLoading}
+                onRefreshMusicFeed={handleRefreshDailyMusic}
+                onSaveTrackToPlaylist={handleOpenSaveTrackToMusicPlaylist}
+                onOpenSavedPlaylist={(pl) => setActiveSavedPlaylistId(pl.id)}
+                onCreateSavedPlaylist={() => handleOpenCurateMusicPlaylist()}
+                onOpenVideoInOmniTube={(video) => handlePlayVideoItem(video, 0)}
+                onBackToOmniTube={() => navigateTo('home')}
+                onPlaybackStarted={() => {
+                  setMiniPlayerActive(false);
+                }}
+              />
+            </div>
 
             {activeView === 'channel' && activeChannelTarget && (
               <div

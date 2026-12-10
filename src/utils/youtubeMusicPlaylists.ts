@@ -349,7 +349,7 @@ export function loadSavedMusicPlaylists(): SavedMusicPlaylist[] {
   try {
     const raw = window.localStorage.getItem(SAVED_MUSIC_PLAYLISTS_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((item): item is SavedMusicPlaylist => Boolean(item && typeof item.id === 'string' && typeof item.name === 'string'))

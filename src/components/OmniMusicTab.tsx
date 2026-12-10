@@ -206,6 +206,8 @@ function createSyntheticImpulse(
 
 export interface OmniMusicTabProps {
   lang: Lang;
+  isActive?: boolean;
+  showMiniPlayer?: boolean;
   dailyMusicCards: DailyMusicDiscoveryCard[];
   musicMixes: CommunityMusicMix[];
   albums2026: MusicAlbum2026[];
@@ -222,6 +224,8 @@ export interface OmniMusicTabProps {
 
 export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   lang,
+  isActive = true,
+  showMiniPlayer = true,
   dailyMusicCards: dailyMusicCardsInput,
   musicMixes: musicMixesInput,
   albums2026: albums2026Input,
@@ -246,6 +250,9 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       setControlsPortalRoot(document.getElementById('omni-fixed-controls-root'));
     }
   }, [controlsPortalRoot]);
+  useEffect(() => {
+    if (!isActive) setPlayerExpanded(false);
+  }, [isActive]);
   const dailyMusicCards = Array.isArray(dailyMusicCardsInput)
     ? dailyMusicCardsInput.filter(
         (card) => isRecord(card) && isValidYouTubeTrack(card.video)
@@ -4025,9 +4032,11 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             {/* Bottom scrim and glass controls are portaled to avoid transformed page ancestors. */}
             <div
               aria-hidden="true"
-              className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 h-[calc(116px+env(safe-area-inset-bottom,0px))] z-[49] mochy-bottom-blur-scrim"
+              className={`md:hidden pointer-events-none fixed inset-x-0 bottom-0 h-[calc(116px+env(safe-area-inset-bottom,0px))] z-[49] mochy-bottom-blur-scrim ${
+                isActive ? '' : 'hidden'
+              }`}
             />
-            {currentTrack && (
+            {currentTrack && showMiniPlayer && (
               <div
                 data-testid="omni-music-mini-player"
                 className="fixed left-3 right-3 bottom-[calc(78px+env(safe-area-inset-bottom,0px))] z-[51] rounded-[20px] omni-music-mini-player-glass md:left-auto md:right-5 md:bottom-[calc(14px+env(safe-area-inset-bottom,0px))] md:w-[376px] lg:right-6 lg:w-[416px]"
@@ -4121,36 +4130,38 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             )}
 
             {/* Single floating four-tab Mochy pill dock */}
-            <nav
-              data-testid="omni-music-mobile-dock"
-              aria-label={isVi ? 'Thanh điều hướng Omni Music' : 'Omni Music dock'}
-              className="md:hidden fixed left-3 right-3 bottom-[calc(10px+env(safe-area-inset-bottom,0px))] z-[50] h-[60px] px-1.5 rounded-full omni-music-dock-glass grid grid-cols-4 items-center gap-1"
-            >
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = subTab === item.id && !selectedArtist;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`omni-music-mobile-tab-${item.id}`}
-                    onClick={() => {
-                      setSelectedArtist(null);
-                      setSubTab(item.id);
-                    }}
-                    aria-label={isVi ? item.labelVi : item.labelEn}
-                    aria-current={active ? 'page' : undefined}
-                    className={`h-12 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
-                      active
-                        ? 'omni-floating-nav-active text-white'
-                        : 'text-white/65 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-5 h-5 shrink-0" />
-                  </button>
-                );
-              })}
-            </nav>
+            {isActive && (
+              <nav
+                data-testid="omni-music-mobile-dock"
+                aria-label={isVi ? 'Thanh điều hướng Omni Music' : 'Omni Music dock'}
+                className="md:hidden fixed left-3 right-3 bottom-[calc(10px+env(safe-area-inset-bottom,0px))] z-[50] h-[60px] px-1.5 rounded-full omni-music-dock-glass grid grid-cols-4 items-center gap-1"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = subTab === item.id && !selectedArtist;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={`omni-music-mobile-tab-${item.id}`}
+                      onClick={() => {
+                        setSelectedArtist(null);
+                        setSubTab(item.id);
+                      }}
+                      aria-label={isVi ? item.labelVi : item.labelEn}
+                      aria-current={active ? 'page' : undefined}
+                      className={`h-12 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+                        active
+                          ? 'omni-floating-nav-active text-white'
+                          : 'text-white/65 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5 shrink-0" />
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
           </>,
           controlsPortalRoot || document.body
         )}

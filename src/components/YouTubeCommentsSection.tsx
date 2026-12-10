@@ -69,12 +69,30 @@ interface YouTubeCommentsSectionProps {
 
 const LOCAL_COMMENTS_PREFIX = 'omni_yt_local_comments_v1_';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 function loadLocalComments(videoId: string): YTRealComment[] {
   try {
     const raw = localStorage.getItem(`${LOCAL_COMMENTS_PREFIX}${videoId}`);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (comment): comment is YTRealComment =>
+        isRecord(comment) &&
+        typeof comment.id === 'string' &&
+        typeof comment.author === 'string' &&
+        typeof comment.authorAvatar === 'string' &&
+        typeof comment.text === 'string' &&
+        typeof comment.publishedTime === 'string' &&
+        typeof comment.likeCountText === 'string' &&
+        typeof comment.likeCount === 'number' &&
+        Number.isFinite(comment.likeCount) &&
+        typeof comment.replyCount === 'number' &&
+        Number.isFinite(comment.replyCount)
+    );
   } catch {
     return [];
   }

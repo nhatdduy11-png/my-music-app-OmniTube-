@@ -32,17 +32,31 @@ export interface LyricsLookup {
 const STORAGE_KEY = 'omni_music_lyrics_providers_v1';
 const CACHE_KEY = 'omni_music_lyrics_cache_v1';
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14;
+const PROVIDER_TIMEOUT_MS = 4000;
 
 export const DEFAULT_LYRICS_PROVIDERS: LyricsProvider[] = [
-  { id: 'lrclib', label: 'LrcLib', enabled: true },
-  { id: 'lyricsplus', label: 'LyricsPlus', enabled: true },
   { id: 'youlyplus', label: 'YouLyPlus', enabled: true },
+  { id: 'lyricsplus', label: 'LyricsPlus', enabled: true },
   { id: 'simpmusic', label: 'SimpMusic', enabled: true },
   { id: 'paxsenix', label: 'PaxSenix', enabled: true },
   { id: 'lrc-red', label: 'lrc.red', enabled: true },
+  { id: 'lrclib', label: 'LrcLib', enabled: true },
   { id: 'youtube-captions', label: 'YouTube Subtitle', enabled: true },
   { id: 'youtube-music', label: 'YouTube Music', enabled: true },
 ];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isLyricsResult(value: unknown): value is LyricsResult {
+  return (
+    isRecord(value) &&
+    typeof value.syncedLyrics === 'string' &&
+    typeof value.plainLyrics === 'string' &&
+    typeof value.provider === 'string'
+  );
+}
 
 const cleanText = (value: string): string =>
   value
@@ -64,25 +78,28 @@ export function normalizeLyricsTitle(value: string): string {
 
 export function loadLyricsProviders(): LyricsProvider[] {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as
-      | Partial<LyricsProvider>[]
-      | null;
-    if (!Array.isArray(stored)) return DEFAULT_LYRICS_PROVIDERS;
-    const providers = stored
-      .filter((provider): provider is LyricsProvider =>
-        DEFAULT_LYRICS_PROVIDERS.some((defaultProvider) => defaultProvider.id === provider.id)
-      )
-      .map((provider) => {
-        const defaults = DEFAULT_LYRICS_PROVIDERS.find((item) => item.id === provider.id)!;
-        return { ...defaults, enabled: provider.enabled !== false };
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const stored: unknown = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(stored)) return DEFAULT_LYRICS_PROVIDERS.map((provider) => ({ ...provider }));
+    const providers: LyricsProvider[] = [];
+    for (const candidate of stored) {
+      if (!isRecord(candidate) || typeof candidate.id !== 'string') continue;
+      const defaults = DEFAULT_LYRICS_PROVIDERS.find((item) => item.id === candidate.id);
+      if (!defaults || providers.some((provider) => provider.id === defaults.id)) continue;
+      providers.push({
+        ...defaults,
+        enabled: typeof candidate.enabled === 'boolean' ? candidate.enabled : defaults.enabled,
       });
+    }
     const knownIds = new Set(providers.map((provider) => provider.id));
     return [
       ...providers,
-      ...DEFAULT_LYRICS_PROVIDERS.filter((provider) => !knownIds.has(provider.id)),
+      ...DEFAULT_LYRICS_PROVIDERS.filter((provider) => !knownIds.has(provider.id)).map((provider) => ({
+        ...provider,
+      })),
     ];
   } catch {
-    return DEFAULT_LYRICS_PROVIDERS;
+    return DEFAULT_LYRICS_PROVIDERS.map((provider) => ({ ...provider }));
   }
 }
 
@@ -107,12 +124,20 @@ function cacheKey(lookup: LyricsLookup, providers: LyricsProvider[]): string {
 
 function readCache(key: string): LyricsResult | null {
   try {
-    const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') as Record<
-      string,
-      { savedAt: number; result: LyricsResult }
-    >;
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const cache: unknown = JSON.parse(raw);
+    if (!isRecord(cache)) return null;
     const entry = cache[key];
-    return entry && Date.now() - entry.savedAt < CACHE_TTL_MS ? entry.result : null;
+    if (
+      !isRecord(entry) ||
+      typeof entry.savedAt !== 'number' ||
+      !Number.isFinite(entry.savedAt) ||
+      !isLyricsResult(entry.result)
+    ) {
+      return null;
+    }
+    return Date.now() - entry.savedAt < CACHE_TTL_MS ? entry.result : null;
   } catch {
     return null;
   }
@@ -120,10 +145,21 @@ function readCache(key: string): LyricsResult | null {
 
 function writeCache(key: string, result: LyricsResult): void {
   try {
-    const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') as Record<
-      string,
-      { savedAt: number; result: LyricsResult }
-    >;
+    const raw = localStorage.getItem(CACHE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const cache: Record<string, { savedAt: number; result: LyricsResult }> = {};
+    if (isRecord(parsed)) {
+      for (const [cacheKey, candidate] of Object.entries(parsed)) {
+        if (
+          isRecord(candidate) &&
+          typeof candidate.savedAt === 'number' &&
+          Number.isFinite(candidate.savedAt) &&
+          isLyricsResult(candidate.result)
+        ) {
+          cache[cacheKey] = { savedAt: candidate.savedAt, result: candidate.result };
+        }
+      }
+    }
     cache[key] = { savedAt: Date.now(), result };
     const entries = Object.entries(cache)
       .sort((a, b) => b[1].savedAt - a[1].savedAt)
@@ -134,7 +170,7 @@ function writeCache(key: string, result: LyricsResult): void {
   }
 }
 
-async function requestJson(url: string, timeoutMs = 4000): Promise<unknown> {
+async function requestJson(url: string, timeoutMs = PROVIDER_TIMEOUT_MS): Promise<unknown> {
   let timeoutId = 0;
   try {
     const response = await Promise.race([
@@ -158,7 +194,7 @@ async function requestJson(url: string, timeoutMs = 4000): Promise<unknown> {
   }
 }
 
-async function requestText(url: string, timeoutMs = 4000): Promise<string> {
+async function requestText(url: string, timeoutMs = PROVIDER_TIMEOUT_MS): Promise<string> {
   let timeoutId = 0;
   try {
     const response = await Promise.race([
@@ -182,7 +218,7 @@ async function requestText(url: string, timeoutMs = 4000): Promise<string> {
 }
 
 function asResult(data: unknown, provider: string): LyricsResult | null {
-  if (!data || typeof data !== 'object') return null;
+  if (!isRecord(data)) return null;
   const row = data as Record<string, unknown>;
   const syncedLyrics =
     typeof row.syncedLyrics === 'string'
@@ -448,6 +484,15 @@ export async function fetchLyrics(
   lookup: LyricsLookup,
   providers = loadLyricsProviders()
 ): Promise<LyricsResult | null> {
+  if (
+    !lookup ||
+    typeof lookup.title !== 'string' ||
+    typeof lookup.artist !== 'string' ||
+    typeof lookup.duration !== 'number' ||
+    !Number.isFinite(lookup.duration)
+  ) {
+    return null;
+  }
   const key = cacheKey(lookup, providers);
   const cached = readCache(key);
   if (cached) return cached;
@@ -457,8 +502,17 @@ export async function fetchLyrics(
     if (!provider.enabled) continue;
     const fetcher = sourceLookup[provider.id];
     if (!fetcher) continue;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
-      const result = await fetcher(lookup);
+      const result = await Promise.race([
+        fetcher(lookup),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error('Lyrics provider timed out')),
+            PROVIDER_TIMEOUT_MS
+          );
+        }),
+      ]);
       if (!result) continue;
       if (result.syncedLyrics.trim()) {
         writeCache(key, result);
@@ -467,6 +521,8 @@ export async function fetchLyrics(
       plainFallback ||= result;
     } catch (error) {
       console.warn(`Lyrics provider ${provider.label} failed`, error);
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
     }
   }
   if (plainFallback) writeCache(key, plainFallback);

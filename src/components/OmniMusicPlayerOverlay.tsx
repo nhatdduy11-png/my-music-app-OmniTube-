@@ -50,6 +50,7 @@ import {
   parseLrcLyrics,
   type AudioLabSettings,
   type MochyPlayerStyle,
+  type SyncedLyricLine,
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
 import {
@@ -115,9 +116,78 @@ function isValidPlayerTrack(value: unknown): value is OmniMusicTrack {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+interface RafKineticLyricTextProps {
+  text: string;
+  isCurrent: boolean;
+  isPlaying: boolean;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  lines: readonly SyncedLyricLine[];
+  activeIndex: number;
+  currentTime: number;
+  duration: number;
 }
+
+const RafKineticLyricText = React.memo<RafKineticLyricTextProps>(
+  ({ text, isCurrent, isPlaying, audioRef, lines, activeIndex, currentTime, duration }) => {
+    const [lineProgress, setLineProgress] = useState(0);
+    const currentTimeRef = useRef(currentTime);
+    currentTimeRef.current = currentTime;
+
+    useEffect(() => {
+      if (!isCurrent) {
+        setLineProgress(0);
+        return;
+      }
+
+      let frameId = 0;
+      const update = () => {
+        const audio = audioRef.current;
+        const time =
+          isPlaying && audio && !audio.paused && Number.isFinite(audio.currentTime)
+            ? audio.currentTime
+            : currentTimeRef.current;
+        const nextProgress = computeActiveWordProgress(
+          lines,
+          activeIndex,
+          time,
+          duration
+        ).lineProgress;
+        setLineProgress((previous) =>
+          Math.abs(previous - nextProgress) > 0.0005 ? nextProgress : previous
+        );
+        if (isPlaying) frameId = window.requestAnimationFrame(update);
+      };
+
+      update();
+      return () => {
+        if (frameId) window.cancelAnimationFrame(frameId);
+      };
+    }, [activeIndex, audioRef, duration, isCurrent, isPlaying, lines]);
+
+    const tokens = useMemo(() => computeSmoothLyricTokens(text, lineProgress), [lineProgress, text]);
+    if (!isCurrent || tokens.length === 0) return <>{text}</>;
+
+    return tokens.map((token, index) =>
+      token.isSpace ? (
+        <React.Fragment key={`space-${index}`}>{token.text}</React.Fragment>
+      ) : (
+        <span
+          key={`${index}-${token.text}`}
+          className="mochy-lyric-token"
+          style={{
+            opacity: token.opacity,
+            transform:
+              Math.abs(token.liftPx) > 0.04
+                ? `translate3d(0, ${token.liftPx}px, 0)`
+                : 'translate3d(0, 0, 0)',
+          }}
+        >
+          {token.text}
+        </span>
+      )
+    );
+  }
+);
 
 export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   lang,
@@ -171,7 +241,7 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   const [playbackTime, setPlaybackTime] = useState(initialCurrentTime);
   const [syncedRaw, setSyncedRaw] = useState('');
   const [plainRaw, setPlainRaw] = useState('');
-  const [lyricsProvider, setLyricsProvider] = useState('YouTube Music');
+  const [lyricsProvider, setLyricsProvider] = useState('');
   const [lyricsProviders, setLyricsProviders] = useState<LyricsProvider[]>(loadLyricsProviders);
   const [lyricsSettingsOpen, setLyricsSettingsOpen] = useState(false);
   const [lyricsRetryNonce, setLyricsRetryNonce] = useState(0);
@@ -309,29 +379,32 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, drawer, onClose, isClosingSheet]);
 
-  // Search enabled providers in priority order, preferring synchronized results.
+  // Search enabled providers in their saved priority order.
   useEffect(() => {
-    if (!track?.id) return;
+    if (!open || !track?.id) return;
     let cancelled = false;
     setLyricsLoading(true);
     setSyncedRaw('');
     setPlainRaw('');
-    setLyricsProvider('YouTube Music');
+    setLyricsProvider('');
 
-    const params = new URLSearchParams({
-      videoId: track.id,
-      title: track.title,
-      artist: track.artist,
-      duration: String(Math.round(track.duration || duration || 0)),
-    });
-
-    fetch(`/api/media/lyrics?${params.toString()}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !isRecord(data)) return;
-        setSyncedRaw(typeof data.syncedLyrics === 'string' ? data.syncedLyrics : '');
-        setPlainRaw(typeof data.plainLyrics === 'string' ? data.plainLyrics : '');
-        if (typeof data.provider === 'string') setLyricsProvider(data.provider);
+    void fetchLyrics(
+      {
+        title: track.title,
+        artist: track.artist,
+        duration: track.duration || duration || 0,
+        videoId: track.id,
+      },
+      lyricsProviders
+    )
+      .then((result) => {
+        if (cancelled || !result) return;
+        setSyncedRaw(result.syncedLyrics);
+        setPlainRaw(result.plainLyrics);
+        setLyricsProvider(result.provider);
+      })
+      .catch((error: unknown) => {
+        console.warn('Unable to fetch lyrics', error);
       })
       .finally(() => {
         if (!cancelled) setLyricsLoading(false);
@@ -340,7 +413,16 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [track?.id, track?.title, track?.artist, track?.duration, lyricsRetryNonce, lyricsProviders]);
+  }, [
+    duration,
+    lyricsProviders,
+    lyricsRetryNonce,
+    open,
+    track?.artist,
+    track?.duration,
+    track?.id,
+    track?.title,
+  ]);
 
   const updateLyricsProviders = useCallback((providers: LyricsProvider[]) => {
     setLyricsProviders(providers);
@@ -488,22 +570,17 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     animateLyricsScrollTo,
   ]);
 
-  const activeWordProgress = useMemo(() => {
-    if (syncedLines.length > 0 && activeLyricIdx >= 0) {
-      return computeActiveWordProgress(syncedLines, activeLyricIdx, currentTime, effectiveDurationForLyrics);
-    }
-    if (plainLinesList.length > 0 && activePlainLyricIdx >= 0) {
-      const syntheticLines = plainLinesList.map((text, idx) => ({
-        timeSec:
-          plainLinesList.length > 1
-            ? (idx / plainLinesList.length) * effectiveDurationForLyrics * 0.88 + effectiveDurationForLyrics * 0.06
-            : 0,
-        text,
-      }));
-      return computeActiveWordProgress(syntheticLines, activePlainLyricIdx, currentTime, effectiveDurationForLyrics);
-    }
-    return { words: [], activeWordIndex: -1, lineProgress: 0 };
-  }, [syncedLines, activeLyricIdx, plainLinesList, activePlainLyricIdx, currentTime, effectiveDurationForLyrics]);
+  const kineticLyricsLines = useMemo<readonly SyncedLyricLine[]>(() => {
+    if (syncedLines.length > 0) return syncedLines;
+    return plainLinesList.map((text, index) => ({
+      timeSec:
+        plainLinesList.length > 1
+          ? (index / plainLinesList.length) * effectiveDurationForLyrics * 0.88 +
+            effectiveDurationForLyrics * 0.06
+          : 0,
+      text,
+    }));
+  }, [syncedLines, plainLinesList, effectiveDurationForLyrics]);
 
   if (!open || !track || typeof document === 'undefined') return null;
 
@@ -525,8 +602,8 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     (activePlainLyricIdx >= 0 ? plainLinesList[activePlainLyricIdx] : plainLinesList[0]) ||
     (lyricsLoading
       ? isVi
-        ? 'Đang tải lời bài hát từ YouTube Music...'
-        : 'Fetching lyrics from YouTube Music...'
+        ? 'Đang tải lời bài hát từ các nguồn...'
+        : 'Fetching lyrics from available sources...'
       : isVi
       ? 'Chạm để mở lời bài hát & danh sách chờ'
       : 'Tap to open lyrics & queue');
@@ -552,29 +629,18 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   ];
 
   const renderKineticLineText = (text: string, isCurrent: boolean, _arcSpotlight = false) => {
-    if (!isCurrent) {
-      return text;
-    }
-    const computedTokens: unknown = computeSmoothLyricTokens(text, activeWordProgress.lineProgress);
-    const tokens = Array.isArray(computedTokens) ? computedTokens : [];
-    if (tokens.length === 0) return text;
-    return tokens.map((tok, tIdx) => {
-      if (tok.isSpace) {
-        return <React.Fragment key={`sp-${tIdx}`}>{tok.text}</React.Fragment>;
-      }
-      return (
-        <span
-          key={`${tIdx}-${tok.text}`}
-          className="mochy-lyric-token"
-          style={{
-            opacity: tok.opacity,
-            transform: Math.abs(tok.liftPx) > 0.04 ? `translate3d(0, ${tok.liftPx}px, 0)` : 'translate3d(0, 0, 0)',
-          }}
-        >
-          {tok.text}
-        </span>
-      );
-    });
+    return (
+      <RafKineticLyricText
+        text={text}
+        isCurrent={isCurrent}
+        isPlaying={isPlaying}
+        audioRef={audioRef}
+        lines={kineticLyricsLines}
+        activeIndex={activeEffectiveLyricIdx}
+        currentTime={currentTime}
+        duration={effectiveDurationForLyrics}
+      />
+    );
   };
 
   const renderInterludeDots = (isCurrentlyInGap: boolean, keySuffix: string) => (
@@ -604,7 +670,7 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
       return (
         <div className="flex items-center justify-center gap-2 py-12 text-sm text-white/65">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>{isVi ? 'Đang tải lời bài hát từ YouTube Music...' : 'Loading YouTube Music lyrics...'}</span>
+          <span>{isVi ? 'Đang tải lời bài hát từ các nguồn...' : 'Loading lyrics from available sources...'}</span>
         </div>
       );
     }
@@ -732,12 +798,12 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
       <div className="py-10 text-center space-y-3">
         <MessageSquareQuote className="w-7 h-7 text-white/35 mx-auto" />
         <p className="text-sm font-semibold text-white/80">
-          {isVi ? 'Chưa có lời bài hát trên YouTube Music cho bản thu này' : 'No YouTube Music lyrics found for this track'}
+          {isVi ? 'Không tìm thấy lời bài hát từ các nguồn đã bật' : 'No lyrics found from enabled providers'}
         </p>
         <p className="text-xs text-white/45 max-w-xs mx-auto">
           {isVi
             ? 'Thử tải lại lời hoặc tiếp tục thưởng thức chất âm YouTube Music.'
-            : 'Retry lyrics lookup or enjoy uninterrupted YouTube Music audio.'}
+            : 'Retry the lyrics lookup or keep listening to your music.'}
         </p>
         <button
           type="button"

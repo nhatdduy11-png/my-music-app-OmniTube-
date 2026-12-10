@@ -49,6 +49,10 @@ export const DEFAULT_DATA_SAVER_SETTINGS: DataSaverSettings = {
   wifiUnlimitedMax: true,
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 export function detectBrowserNetworkProfile(
   conn?: BrowserNetworkConnection | null,
   override: NetworkDetectionMode = 'auto'
@@ -247,12 +251,13 @@ export function loadDataSaverSettings(): DataSaverSettings {
   try {
     const raw = localStorage.getItem(DATA_SAVER_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_DATA_SAVER_SETTINGS };
-    const parsed = JSON.parse(raw);
-    const cap = parsed?.cellularMaxQuality;
-    const override = parsed?.networkOverride;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return { ...DEFAULT_DATA_SAVER_SETTINGS };
+    const cap = parsed.cellularMaxQuality;
+    const override = parsed.networkOverride;
     return {
       enabledOnCellular:
-        typeof parsed?.enabledOnCellular === 'boolean'
+        typeof parsed.enabledOnCellular === 'boolean'
           ? parsed.enabledOnCellular
           : DEFAULT_DATA_SAVER_SETTINGS.enabledOnCellular,
       cellularMaxQuality: cap === '360' || cap === '480' || cap === '720' ? cap : '480',
@@ -261,7 +266,7 @@ export function loadDataSaverSettings(): DataSaverSettings {
           ? override
           : 'auto',
       wifiUnlimitedMax:
-        typeof parsed?.wifiUnlimitedMax === 'boolean'
+        typeof parsed.wifiUnlimitedMax === 'boolean'
           ? parsed.wifiUnlimitedMax
           : true,
     };
