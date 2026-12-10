@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/core": "^7.4.3",
     "express": "^4.21.2"
   },
   "devDependencies": {

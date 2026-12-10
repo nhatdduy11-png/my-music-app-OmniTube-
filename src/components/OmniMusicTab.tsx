@@ -69,12 +69,17 @@ import {
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
 import {
-  getYouTubeAudioStreamUrl,
+  getOmniMusicAudioStreamUrl,
+  OmniMusicAudioStreamError,
+  classifyAudioPlayError,
+} from '../utils/youtubeMusicAudioSync';
+import {
   getYouTubeErrorCode,
   getYouTubeMusicCharts,
   searchYouTube,
   searchYouTubeMusic,
 } from '../utils/youtubeClient';
+import { loadYouTubeIframeAPI } from './YouTubeCustomPlayer';
 import { AnimatedActionIcon, useIconPulseMap } from './AnimatedActionIcon';
 import { OmniMusicAudioLab } from './OmniMusicAudioLab';
 import { OmniMusicHeroCarousel } from './OmniMusicHeroCarousel';
@@ -86,6 +91,17 @@ const OMNI_MUSIC_STATS_KEY = 'omni_music_listening_sec_v1';
 const OMNI_MUSIC_STYLE_KEY = 'omni_music_player_style_v2';
 const OMNI_MUSIC_LAB_KEY = 'omni_music_audio_lab_v1';
 const OMNI_MUSIC_PROFILE_KEY = 'omni_music_profile_v1';
+
+interface OmniIframePlayer {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  getPlaybackRate: () => number;
+  setVolume: (volume: number) => void;
+  destroy: () => void;
+}
 
 export const OmniMusicEmblem: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
@@ -219,7 +235,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     loadJsonStorage<number>(OMNI_MUSIC_STATS_KEY, 0)
   );
   const [playerStyle, setPlayerStyle] = useState<MochyPlayerStyle>(() =>
-    loadJsonStorage<MochyPlayerStyle>(OMNI_MUSIC_STYLE_KEY, 'vinyl')
+    loadJsonStorage<MochyPlayerStyle>(OMNI_MUSIC_STYLE_KEY, 'fullArt')
   );
   const [audioLab, setAudioLab] = useState<AudioLabSettings>(() =>
     loadJsonStorage<AudioLabSettings>(OMNI_MUSIC_LAB_KEY, DEFAULT_AUDIO_LAB_SETTINGS)
@@ -238,10 +254,25 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const [shuffle, setShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>('off');
   const [playerExpanded, setPlayerExpanded] = useState(false);
-  const [streamFallbackMp3, setStreamFallbackMp3] = useState(false);
+  const [useIframeFallback, setUseIframeFallback] = useState(false);
+  const [audioRetrySignal, setAudioRetrySignal] = useState(0);
   const [pulses, pulseIcon] = useIconPulseMap();
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const iframeHostRef = useRef<HTMLDivElement | null>(null);
+  const iframePlayerRef = useRef<OmniIframePlayer | null>(null);
+  const currentTrackIdRef = useRef<string | null>(null);
+  const audioSourceTrackIdRef = useRef<string | null>(null);
+  const desiredPlayingRef = useRef(false);
+  const iframeFallbackReasonRef = useRef('DIRECT_STREAM_FAILED');
+  const iframeEndedHandledRef = useRef(false);
+  const iframeStartTimeoutRef = useRef<number | null>(null);
+  const forceRefreshAudioRef = useRef(false);
+  const handleStepTrackRef = useRef<(delta: 1 | -1) => void>(() => {});
+  const onPlaybackStartedRef = useRef(onPlaybackStarted);
+  const iframePlaybackStateRef = useRef({ repeatMode, queueIndex, queueLength: queue.length });
+  onPlaybackStartedRef.current = onPlaybackStarted;
+  iframePlaybackStateRef.current = { repeatMode, queueIndex, queueLength: queue.length };
   const audioCtxRef = useRef<AudioContext | null>(null);
   const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
   const eqBandsRef = useRef<number[]>(audioLab.eqBands);
@@ -278,7 +309,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       const cacheKey = id;
       if (prewarmedIdsRef.current.has(cacheKey)) return;
       prewarmedIdsRef.current.add(cacheKey);
-      void getYouTubeAudioStreamUrl(id).catch(() => {
+      void getOmniMusicAudioStreamUrl(id).catch(() => {
         prewarmedIdsRef.current.delete(cacheKey);
       });
     },
@@ -566,6 +597,47 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   );
 
   const currentTrack = queue[queueIndex] || null;
+  currentTrackIdRef.current = currentTrack?.id || null;
+  const audioDspEnabled = shouldEngageOmniAudioDsp(
+    audioLab.eqBands,
+    audioLab.reverbEnabled,
+    audioLab.reverbMix
+  );
+  const clearIframeStartTimeout = useCallback(() => {
+    if (iframeStartTimeoutRef.current !== null) {
+      window.clearTimeout(iframeStartTimeoutRef.current);
+      iframeStartTimeoutRef.current = null;
+    }
+  }, []);
+
+  const armIframeStartTimeout = useCallback(() => {
+    clearIframeStartTimeout();
+    const trackId = currentTrackIdRef.current;
+    iframeStartTimeoutRef.current = window.setTimeout(() => {
+      if (currentTrackIdRef.current !== trackId || !desiredPlayingRef.current) return;
+      desiredPlayingRef.current = false;
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setPlaybackError(`${iframeFallbackReasonRef.current};IFRAME_START_TIMEOUT`);
+    }, 15_000);
+  }, [clearIframeStartTimeout]);
+
+  const handleAudioPlayFailure = useCallback((error: unknown) => {
+    const errorType = classifyAudioPlayError(error);
+    if (errorType === 'aborted') return;
+    if (errorType === 'autoplay-blocked') {
+      desiredPlayingRef.current = false;
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setPlaybackError('AUDIO_AUTOPLAY_BLOCKED');
+      return;
+    }
+    iframeFallbackReasonRef.current =
+      error instanceof OmniMusicAudioStreamError
+        ? `AUDIO_${error.code}`
+        : 'AUDIO_PLAY_FAILED';
+    setUseIframeFallback(true);
+  }, []);
   const likedIdSet = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
 
   // Helper: Search YouTube Music directly, then use YouTube video search as a fallback.
@@ -834,15 +906,36 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     let lastEmit = 0;
     const tick = (ts: number) => {
       const el = audioRef.current;
-      if (el && !el.paused && ts - lastEmit >= 50) {
+      const iframeTime = useIframeFallback
+        ? iframePlayerRef.current?.getCurrentTime()
+        : undefined;
+      if (
+        ts - lastEmit >= 50 &&
+        (useIframeFallback
+          ? Number.isFinite(iframeTime)
+          : Boolean(el && !el.paused))
+      ) {
         lastEmit = ts;
-        setCurrentTime(el.currentTime || 0);
+        setCurrentTime(useIframeFallback ? iframeTime || 0 : el?.currentTime || 0);
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, playerExpanded]);
+  }, [isPlaying, playerExpanded, useIframeFallback]);
+
+  useEffect(() => {
+    if (!useIframeFallback) return;
+    const timerId = window.setInterval(() => {
+      const player = iframePlayerRef.current;
+      if (!player) return;
+      const time = player.getCurrentTime();
+      const length = player.getDuration();
+      if (Number.isFinite(time)) setCurrentTime(time);
+      if (Number.isFinite(length) && length > 0) setDuration(length);
+    }, 250);
+    return () => window.clearInterval(timerId);
+  }, [useIframeFallback]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -859,29 +952,61 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       const safeIdx = Math.max(0, Math.min(cleanList.length - 1, startIndex));
       const chosen = cleanList[safeIdx];
 
+      if (forceRestart && currentTrack?.id === chosen.id && audioRef.current) {
+        desiredPlayingRef.current = true;
+        setQueue(cleanList);
+        setQueueIndex(safeIdx);
+        setCurrentTime(0);
+        setPlaybackError(null);
+        setIsBuffering(useIframeFallback);
+        setIsPlaying(true);
+        if (expandOverlay) setPlayerExpanded(true);
+        if (useIframeFallback) {
+          armIframeStartTimeout();
+          iframePlayerRef.current?.seekTo(0, true);
+          iframePlayerRef.current?.playVideo();
+        } else {
+          audioRef.current.currentTime = 0;
+          audioRef.current.play().catch(handleAudioPlayFailure);
+        }
+        return;
+      }
+
       // Toggle pause/resume cleanly if user clicks the exact same track already loaded
       if (!forceRestart && currentTrack?.id === chosen.id && audioRef.current) {
         if (expandOverlay) setPlayerExpanded(true);
-        ensureAudioDspConnected();
-        if (audioCtxRef.current?.state === 'suspended') {
-          audioCtxRef.current.resume().catch(() => {});
-        }
         if (isPlaying) {
-          audioRef.current.pause();
+          desiredPlayingRef.current = false;
+          if (useIframeFallback) clearIframeStartTimeout();
+          if (useIframeFallback) iframePlayerRef.current?.pauseVideo();
+          else audioRef.current.pause();
           setIsPlaying(false);
         } else {
           onPlaybackStarted?.();
           setPlaybackError(null);
-          audioRef.current.play().catch(() => {});
-          setIsPlaying(true);
+          desiredPlayingRef.current = true;
+          if (useIframeFallback) {
+            armIframeStartTimeout();
+            iframePlayerRef.current?.playVideo();
+          } else {
+            ensureAudioDspConnected();
+            if (audioCtxRef.current?.state === 'suspended') {
+              audioCtxRef.current.resume().catch(() => {});
+            }
+            audioRef.current.play().catch(handleAudioPlayFailure);
+          }
         }
         return;
       }
 
       onPlaybackStarted?.();
+      clearIframeStartTimeout();
+      iframePlayerRef.current?.pauseVideo();
+      audioRef.current?.pause();
+      desiredPlayingRef.current = true;
       pendingResumeTimeRef.current = null;
       setPlaybackError(null);
-      setStreamFallbackMp3(false);
+      setUseIframeFallback(false);
       setQueue(cleanList);
       setQueueIndex(safeIdx);
       setCurrentTime(0);
@@ -900,7 +1025,17 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         prewarmTrack(nextItem.id);
       }
     },
-    [currentTrack?.id, ensureAudioDspConnected, isPlaying, onPlaybackStarted, prewarmTrack]
+    [
+      currentTrack?.id,
+      ensureAudioDspConnected,
+      armIframeStartTimeout,
+      clearIframeStartTimeout,
+      handleAudioPlayFailure,
+      isPlaying,
+      onPlaybackStarted,
+      prewarmTrack,
+      useIframeFallback,
+    ]
   );
 
   // Interactive Mochy "Gacha đây! — quay thôi!!" spin handler
@@ -959,45 +1094,94 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
   useEffect(() => {
     const audioEl = audioRef.current;
-    if (!audioEl || !currentTrack?.id) return;
+    if (!audioEl || !currentTrack?.id || useIframeFallback) return;
 
     let cancelled = false;
     setPlaybackError(null);
     setIsBuffering(true);
-    void getYouTubeAudioStreamUrl(currentTrack.id).then((srcUrl) => {
-      if (cancelled) return;
-      const prevSrc = audioEl.getAttribute('data-track-src');
-      if (prevSrc !== srcUrl) {
-        if (lastLoadedTrackIdRef.current === currentTrack.id && audioEl.currentTime > 1) {
-          pendingResumeTimeRef.current = audioEl.currentTime;
-        } else {
-          pendingResumeTimeRef.current = null;
+    const forceRefresh = forceRefreshAudioRef.current;
+    forceRefreshAudioRef.current = false;
+    void getOmniMusicAudioStreamUrl(currentTrack.id, { forceRefresh }).then(
+      (srcUrl) => {
+        if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+        const prevSrc = audioEl.getAttribute('data-track-src');
+        const corsMode = audioDspEnabled ? 'anonymous' : 'no-cors';
+        const prevCorsMode = audioEl.getAttribute('data-audio-cors');
+        if (
+          prevSrc !== srcUrl ||
+          prevCorsMode !== corsMode ||
+          audioSourceTrackIdRef.current !== currentTrack.id
+        ) {
+          if (lastLoadedTrackIdRef.current === currentTrack.id && audioEl.currentTime > 1) {
+            pendingResumeTimeRef.current = audioEl.currentTime;
+          } else {
+            pendingResumeTimeRef.current = null;
+          }
+          lastLoadedTrackIdRef.current = currentTrack.id;
+          audioSourceTrackIdRef.current = currentTrack.id;
+          audioEl.crossOrigin = audioDspEnabled ? 'anonymous' : null;
+          audioEl.setAttribute('data-audio-cors', corsMode);
+          audioEl.setAttribute('data-track-src', srcUrl);
+          audioEl.src = srcUrl;
+          audioEl.load();
         }
-        lastLoadedTrackIdRef.current = currentTrack.id;
-        audioEl.setAttribute('data-track-src', srcUrl);
-        audioEl.src = srcUrl;
-        audioEl.load();
-      }
 
-      ensureAudioDspConnected();
-      if (audioCtxRef.current?.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-      if (isPlaying) {
-        audioEl.play().catch(() => {
+        ensureAudioDspConnected();
+        if (audioCtxRef.current?.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+        if (desiredPlayingRef.current) {
+          audioEl.play().catch((error: unknown) => {
+            if (!cancelled) handleAudioPlayFailure(error);
+          });
+        } else {
           setIsBuffering(false);
-        });
+        }
       }
-    }).catch((error: unknown) => {
-      if (cancelled) return;
-      setPlaybackError(`YouTube stream error (${getYouTubeErrorCode(error)}).`);
-      setIsBuffering(false);
-      setIsPlaying(false);
+    ).catch((error: unknown) => {
+      if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+      iframeFallbackReasonRef.current =
+        error instanceof OmniMusicAudioStreamError
+          ? `AUDIO_${error.code}`
+          : 'AUDIO_RESOLUTION_FAILED';
+      setUseIframeFallback(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, audioLab.audioFormat, streamFallbackMp3, isPlaying, ensureAudioDspConnected]);
+  }, [
+    currentTrack?.id,
+    audioRetrySignal,
+    useIframeFallback,
+    audioDspEnabled,
+    ensureAudioDspConnected,
+    handleAudioPlayFailure,
+  ]);
+
+  const handleRetryPlayback = useCallback(() => {
+    if (!currentTrack) return;
+    if (
+      useIframeFallback &&
+      iframePlayerRef.current &&
+      playbackError?.includes('IFRAME_START_TIMEOUT')
+    ) {
+      desiredPlayingRef.current = true;
+      setPlaybackError(null);
+      setIsPlaying(true);
+      setIsBuffering(true);
+      armIframeStartTimeout();
+      iframePlayerRef.current.playVideo();
+      return;
+    }
+    iframePlayerRef.current?.pauseVideo();
+    forceRefreshAudioRef.current = true;
+    desiredPlayingRef.current = true;
+    setPlaybackError(null);
+    setUseIframeFallback(false);
+    setIsPlaying(true);
+    setIsBuffering(true);
+    setAudioRetrySignal((signal) => signal + 1);
+  }, [currentTrack, useIframeFallback, playbackError, armIframeStartTimeout]);
 
   const handleTogglePlay = useCallback(() => {
     const audioEl = audioRef.current;
@@ -1007,17 +1191,36 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       }
       return;
     }
+    if (useIframeFallback) {
+      if (playbackError) {
+        handleRetryPlayback();
+        return;
+      }
+      if (isPlaying) {
+        desiredPlayingRef.current = false;
+        clearIframeStartTimeout();
+        iframePlayerRef.current?.pauseVideo();
+        setIsPlaying(false);
+      } else {
+        desiredPlayingRef.current = true;
+        onPlaybackStarted?.();
+        armIframeStartTimeout();
+        iframePlayerRef.current?.playVideo();
+      }
+      return;
+    }
     ensureAudioDspConnected();
     if (audioCtxRef.current?.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
     }
     if (isPlaying) {
+      desiredPlayingRef.current = false;
       audioEl.pause();
       setIsPlaying(false);
     } else {
       onPlaybackStarted?.();
-      audioEl.play().catch(() => {});
-      setIsPlaying(true);
+      desiredPlayingRef.current = true;
+      audioEl.play().catch(handleAudioPlayFailure);
     }
   }, [
     audioRef,
@@ -1029,6 +1232,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     ensureAudioDspConnected,
     playTrackInQueue,
     onPlaybackStarted,
+    useIframeFallback,
+    playbackError,
+    handleRetryPlayback,
+    armIframeStartTimeout,
+    clearIframeStartTimeout,
+    handleAudioPlayFailure,
   ]);
 
   const handleMediaPlay = useCallback(() => {
@@ -1039,13 +1248,23 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       }
       return;
     }
+    desiredPlayingRef.current = true;
+    if (useIframeFallback) {
+      if (playbackError) {
+        handleRetryPlayback();
+        return;
+      }
+      onPlaybackStarted?.();
+      armIframeStartTimeout();
+      iframePlayerRef.current?.playVideo();
+      return;
+    }
     ensureAudioDspConnected();
     if (audioCtxRef.current?.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
     }
     onPlaybackStarted?.();
-    audioEl.play().catch(() => {});
-    setIsPlaying(true);
+    audioEl.play().catch(handleAudioPlayFailure);
   }, [
     currentTrack,
     heroTrack,
@@ -1054,21 +1273,30 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     ensureAudioDspConnected,
     playTrackInQueue,
     onPlaybackStarted,
+    useIframeFallback,
+    playbackError,
+    handleRetryPlayback,
+    armIframeStartTimeout,
+    handleAudioPlayFailure,
   ]);
 
   const handleMediaPause = useCallback(() => {
+    desiredPlayingRef.current = false;
+    clearIframeStartTimeout();
+    iframePlayerRef.current?.pauseVideo();
     const audioEl = audioRef.current;
     if (audioEl) {
       audioEl.pause();
     }
     setIsPlaying(false);
-  }, []);
+  }, [clearIframeStartTimeout]);
 
   const handleStepTrack = useCallback(
     (delta: 1 | -1) => {
       if (queue.length === 0) return;
       if (delta === -1 && currentTime > 4 && audioRef.current) {
-        audioRef.current.currentTime = 0;
+        if (useIframeFallback) iframePlayerRef.current?.seekTo(0, true);
+        else audioRef.current.currentTime = 0;
         setCurrentTime(0);
         return;
       }
@@ -1083,17 +1311,150 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       }
       playTrackInQueue(queue, nextIdx, false, true);
     },
-    [queue, queueIndex, currentTime, shuffle, playTrackInQueue]
+    [queue, queueIndex, currentTime, shuffle, playTrackInQueue, useIframeFallback]
   );
+  handleStepTrackRef.current = handleStepTrack;
 
   const handleSeek = useCallback((sec: number) => {
-    if (!audioRef.current || !Number.isFinite(sec)) return;
+    if (!Number.isFinite(sec)) return;
     const clamped =
       duration > 0 ? Math.min(duration, Math.max(0, sec)) : Math.max(0, sec);
-    audioRef.current.currentTime = clamped;
+    if (useIframeFallback) {
+      iframePlayerRef.current?.seekTo(clamped, true);
+    } else if (audioRef.current) {
+      audioRef.current.currentTime = clamped;
+    } else {
+      return;
+    }
     setCurrentTime(clamped);
-    updateMediaSessionPositionState(clamped, duration, audioRef.current.playbackRate || 1);
-  }, [duration]);
+    updateMediaSessionPositionState(
+      clamped,
+      duration,
+      useIframeFallback ? iframePlayerRef.current?.getPlaybackRate() || 1 : audioRef.current?.playbackRate || 1
+    );
+  }, [duration, useIframeFallback]);
+
+  useEffect(() => {
+    if (!useIframeFallback || !currentTrack?.id) return;
+    let cancelled = false;
+    let player: OmniIframePlayer | null = null;
+    iframeEndedHandledRef.current = false;
+    setPlaybackError(null);
+    setIsBuffering(true);
+
+    void loadYouTubeIframeAPI()
+      .then((YT) => {
+        if (
+          cancelled ||
+          currentTrackIdRef.current !== currentTrack.id ||
+          !iframeHostRef.current
+        ) return;
+        const host = iframeHostRef.current;
+        const target = document.createElement('div');
+        host.replaceChildren(target);
+        player = new YT.Player(target, {
+          width: '200',
+          height: '200',
+          videoId: currentTrack.id,
+          playerVars: {
+            autoplay: 0,
+            controls: 0,
+            playsinline: 1,
+            disablekb: 1,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: (event: { target: OmniIframePlayer }) => {
+              if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+              iframePlayerRef.current = event.target;
+              event.target.setVolume(mutedRef.current ? 0 : Math.round(volumeRef.current * 100));
+              if (currentTime > 0) event.target.seekTo(currentTime, true);
+              if (desiredPlayingRef.current) {
+                armIframeStartTimeout();
+                event.target.playVideo();
+              }
+              else setIsBuffering(false);
+            },
+            onStateChange: (event: { data: number; target: OmniIframePlayer }) => {
+              if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+              const nextDuration = event.target.getDuration();
+              if (Number.isFinite(nextDuration) && nextDuration > 0) {
+                setDuration(nextDuration);
+              }
+              if (event.data === 1) {
+                clearIframeStartTimeout();
+                iframeEndedHandledRef.current = false;
+                setIsBuffering(false);
+                setPlaybackError(null);
+                setIsPlaying(true);
+                onPlaybackStartedRef.current?.();
+              } else if (event.data === 3 || event.data === -1 || event.data === 5) {
+                setIsBuffering(true);
+              } else if (event.data === 2) {
+                setIsBuffering(false);
+                setIsPlaying(false);
+              } else if (event.data === 0 && !iframeEndedHandledRef.current) {
+                iframeEndedHandledRef.current = true;
+                const state = iframePlaybackStateRef.current;
+                if (state.repeatMode === 'one') {
+                  event.target.seekTo(0, true);
+                  event.target.playVideo();
+                } else if (
+                  state.repeatMode === 'all' ||
+                  state.queueIndex < state.queueLength - 1
+                ) {
+                  handleStepTrackRef.current(1);
+                } else {
+                  desiredPlayingRef.current = false;
+                  setIsPlaying(false);
+                }
+              }
+            },
+            onError: (event: { data: number }) => {
+              if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+              clearIframeStartTimeout();
+              desiredPlayingRef.current = false;
+              setIsBuffering(false);
+              setIsPlaying(false);
+              setPlaybackError(
+                `${iframeFallbackReasonRef.current};IFRAME_ERROR_${Number(event.data) || 'UNKNOWN'}`
+              );
+            },
+          },
+        }) as OmniIframePlayer;
+        iframePlayerRef.current = player;
+      })
+      .catch((error: unknown) => {
+        if (cancelled || currentTrackIdRef.current !== currentTrack.id) return;
+        const code =
+          error instanceof Error && error.message.toLowerCase().includes('timeout')
+            ? 'API_TIMEOUT'
+            : 'API_LOAD_FAILED';
+        desiredPlayingRef.current = false;
+        setIsBuffering(false);
+        setIsPlaying(false);
+        setPlaybackError(`${iframeFallbackReasonRef.current};IFRAME_${code}`);
+      });
+
+    return () => {
+      cancelled = true;
+      clearIframeStartTimeout();
+      if (iframePlayerRef.current === player) iframePlayerRef.current = null;
+      player?.destroy();
+      iframeHostRef.current?.replaceChildren();
+    };
+  }, [
+    useIframeFallback,
+    currentTrack?.id,
+    armIframeStartTimeout,
+    clearIframeStartTimeout,
+  ]);
+
+  useEffect(() => {
+    if (useIframeFallback) {
+      iframePlayerRef.current?.setVolume(muted ? 0 : Math.round(volume * 100));
+    }
+  }, [useIframeFallback, volume, muted]);
 
   // Full Android / Capacitor Lock-Screen & Notification Media Session synchronization
   useEffect(() => {
@@ -1109,19 +1470,21 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       artworkUrl: upgradeYouTubeThumbnailUrl(currentTrack.cover, currentTrack.id),
       isPlaying,
       duration: duration > 0 ? duration : undefined,
-      position: audioEl?.currentTime ?? 0,
-      playbackRate: audioEl?.playbackRate || 1,
+      position: useIframeFallback ? currentTime : audioEl?.currentTime ?? 0,
+      playbackRate: useIframeFallback
+        ? iframePlayerRef.current?.getPlaybackRate() || 1
+        : audioEl?.playbackRate || 1,
       onPlay: handleMediaPlay,
       onPause: handleMediaPause,
       onPreviousTrack: () => handleStepTrack(-1),
       onNextTrack: () => handleStepTrack(1),
       onSeekTo: handleSeek,
       onSeekBackward: (offset) => {
-        const cur = audioRef.current?.currentTime ?? 0;
+        const cur = useIframeFallback ? currentTime : audioRef.current?.currentTime ?? 0;
         handleSeek(Math.max(0, cur - offset));
       },
       onSeekForward: (offset) => {
-        const cur = audioRef.current?.currentTime ?? 0;
+        const cur = useIframeFallback ? currentTime : audioRef.current?.currentTime ?? 0;
         handleSeek(cur + offset);
       },
     });
@@ -1133,6 +1496,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     handleMediaPause,
     handleStepTrack,
     handleSeek,
+    currentTime,
+    useIframeFallback,
   ]);
 
   // Keep Android lock-screen scrub bar synced once per integer second
@@ -1142,9 +1507,9 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     updateMediaSessionPositionState(
       wholeCurrentSecond,
       duration,
-      audioRef.current?.playbackRate || 1
+      useIframeFallback ? iframePlayerRef.current?.getPlaybackRate() || 1 : audioRef.current?.playbackRate || 1
     );
-  }, [currentTrack?.id, wholeCurrentSecond, duration]);
+  }, [currentTrack?.id, wholeCurrentSecond, duration, useIframeFallback]);
 
   // Clean up Media Session handlers when Omni Music unmounts
   useEffect(() => {
@@ -1226,19 +1591,37 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       data-testid="omni-music-root"
       className="omni-media-font isolate relative min-h-[100dvh] bg-black text-white"
     >
+      {currentTrack && (
+        <div aria-hidden="true" className="omni-music-ambient-layer">
+          <img
+            key={currentTrack.id}
+            src={upgradeYouTubeThumbnailUrl(currentTrack.cover, currentTrack.id)}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="omni-music-ambient-cover"
+          />
+          <div className="omni-music-ambient-shade" />
+        </div>
+      )}
 
       {/* Hidden Real Audio Element wired to YouTube Music Stream + Web Audio DSP */}
       <audio
         ref={audioRef}
-        crossOrigin="anonymous"
         preload="auto"
         onPlaying={() => {
           setIsBuffering(false);
           setPlaybackError(null);
           setIsPlaying(true);
         }}
-        onWaiting={() => setIsBuffering(true)}
-        onPause={() => setIsPlaying(false)}
+        onWaiting={() => {
+          if (desiredPlayingRef.current && !useIframeFallback) setIsBuffering(true);
+        }}
+        onPause={() => {
+          if (!useIframeFallback && !desiredPlayingRef.current) {
+            setIsBuffering(false);
+            setIsPlaying(false);
+          }
+        }}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
@@ -1253,6 +1636,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         }}
         onEnded={() => {
           if (repeatMode === 'one' && audioRef.current) {
+            desiredPlayingRef.current = true;
             audioRef.current.currentTime = 0;
             audioRef.current.play().catch(() => {});
             return;
@@ -1263,19 +1647,20 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             setIsPlaying(false);
           }
         }}
-        onError={() => {
-          if (!streamFallbackMp3 && audioLab.audioFormat === 'opus') {
-            setStreamFallbackMp3(true);
-          } else {
-            setIsBuffering(false);
-            setIsPlaying(false);
-            setPlaybackError(
-              isVi
-                ? 'Luồng âm thanh tạm gián đoạn — bấm bỏ qua để phát bài kế tiếp.'
-                : 'Audio stream unavailable — tap next to continue.'
-            );
-          }
+        onError={(event) => {
+          if (useIframeFallback || audioSourceTrackIdRef.current !== currentTrack?.id) return;
+          const mediaError = event.currentTarget.error;
+          const code = mediaError?.code ? `AUDIO_MEDIA_${mediaError.code}` : 'AUDIO_MEDIA_UNKNOWN';
+          iframeFallbackReasonRef.current = code;
+          desiredPlayingRef.current = true;
+          setUseIframeFallback(true);
+          setIsBuffering(true);
         }}
+      />
+      <div
+        ref={iframeHostRef}
+        aria-hidden="true"
+        className="omni-music-iframe-audio-host"
       />
 
       {/* Main Content Container */}
@@ -3545,10 +3930,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
               {playbackError && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setPlaybackError(null);
-                    setIsPlaying(true);
-                  }}
+                  onClick={handleRetryPlayback}
+                  aria-label={`${isVi ? 'Thử lại' : 'Try again'}: ${playbackError}`}
                   className="h-8 rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white hover:bg-white/15"
                 >
                   {isVi ? 'Thử lại' : 'Try again'}
@@ -3594,8 +3977,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             className="h-[2.5px] mx-3 mb-0.5 rounded-full overflow-hidden bg-white/[0.08]"
           >
             <div
-              className="h-full bg-white transition-[width] duration-200 shadow-[0_0_8px_rgba(255,255,255,0.55)]"
-              style={{ width: `${miniProgressPct}%` }}
+              className="h-full w-full origin-left bg-white shadow-[0_0_8px_rgba(255,255,255,0.55)]"
+              style={{ transform: `scaleX(${miniProgressPct / 100})` }}
             />
           </div>
         </div>
@@ -3642,6 +4025,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         queueIndex={queueIndex}
         isPlaying={isPlaying}
         isBuffering={isBuffering}
+        playbackError={playbackError}
+        onRetryPlayback={handleRetryPlayback}
         currentTime={currentTime}
         duration={duration}
         volume={volume}

@@ -14,6 +14,7 @@ import {
   shouldWaitForGrowingBuffer,
   estimateMp3ByteOffset,
   classifyAudioPlayError,
+  getOmniMusicAudioStreamUrl,
 } from './youtubeMusicAudioSync';
 
 test('selectOptimalYouTubeMusicFormat defaults to fast universal 48kHz MP3 and supports explicit Opus opt-in', () => {
@@ -364,4 +365,112 @@ test('classifyAudioPlayError distinguishes autoplay blocks and benign aborts fro
   assert.equal(classifyAudioPlayError(notAllowed), 'autoplay-blocked');
   assert.equal(classifyAudioPlayError(abortErr), 'aborted');
   assert.equal(classifyAudioPlayError(decodeErr), 'media-error');
+});
+
+test('Omni Music resolves audio directly through the Android Innertube player client', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  const clients: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push(String(input));
+    const body = JSON.parse(String(init?.body));
+    clients.push(body.context.client.clientName);
+    assert.equal(body.videoId, 'abcdefghijk');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        streamingData: {
+          adaptiveFormats: [
+            { mimeType: 'audio/mp4; codecs="mp4a.40.2"', url: 'https://rr.example/audio' },
+          ],
+        },
+      }),
+    } as Response;
+  };
+
+  try {
+    assert.equal(
+      await getOmniMusicAudioStreamUrl('abcdefghijk', { forceRefresh: true }),
+      'https://rr.example/audio'
+    );
+    assert.deepEqual(clients, ['ANDROID', 'IOS']);
+    assert.ok(
+      requests.every(
+        (url) => url === 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'
+      )
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Omni Music tries the iOS Innertube client before external audio fallbacks', async () => {
+  const originalFetch = globalThis.fetch;
+  const clients: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('/youtubei/v1/player')) {
+      const body = JSON.parse(String(init?.body));
+      clients.push(body.context.client.clientName);
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          body.context.client.clientName === 'IOS'
+            ? {
+                streamingData: {
+                  adaptiveFormats: [
+                    { mimeType: 'audio/mp4', url: 'https://rr.example/ios-audio' },
+                  ],
+                },
+              }
+            : { playabilityStatus: { status: 'UNPLAYABLE' } },
+      } as Response;
+    }
+    throw new Error('External fallbacks should not be needed when iOS returns a stream');
+  };
+
+  try {
+    assert.equal(
+      await getOmniMusicAudioStreamUrl('lmnopqrstuv', { forceRefresh: true }),
+      'https://rr.example/ios-audio'
+    );
+    assert.deepEqual(clients, ['ANDROID', 'IOS']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Omni Music falls back to public Piped audio streams when Innertube has no direct URL', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/youtubei/v1/player')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ playabilityStatus: { status: 'UNPLAYABLE' } }),
+      } as Response;
+    }
+    if (url.startsWith('https://pipedapi.kavin.rocks/streams/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          audioStreams: [{ url: 'https://rr.example/piped-audio', bitrate: 128_000 }],
+        }),
+      } as Response;
+    }
+    throw new Error('Other public fallbacks are not expected in this case');
+  };
+
+  try {
+    assert.equal(
+      await getOmniMusicAudioStreamUrl('mnopqrstvwx', { forceRefresh: true }),
+      'https://rr.example/piped-audio'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
