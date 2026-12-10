@@ -4171,6 +4171,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
           playbackError={playbackError}
           onRetryPlayback={handleRetryPlayback}
           currentTime={safeCurrentTime}
+          audioRef={audioRef}
           duration={safeDuration}
           volume={volume}
           muted={muted}

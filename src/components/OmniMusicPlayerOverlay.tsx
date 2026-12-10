@@ -130,6 +130,7 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   playbackError,
   onRetryPlayback,
   currentTime: currentTimeInput,
+  audioRef,
   duration: durationInput,
   volume,
   muted,
