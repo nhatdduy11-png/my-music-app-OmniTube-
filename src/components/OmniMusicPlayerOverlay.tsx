@@ -161,7 +161,7 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     Number.isInteger(queueIndexInput) && queueIndexInput >= 0 && queueIndexInput < queue.length
       ? queueIndexInput
       : 0;
-  const currentTime =
+  const initialCurrentTime =
     Number.isFinite(currentTimeInput) && currentTimeInput >= 0 ? currentTimeInput : 0;
   const duration =
     Number.isFinite(durationInput) && durationInput >= 0 ? durationInput : 0;
@@ -2361,4 +2361,4 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     </div>,
     document.body
   );
-});
+};
