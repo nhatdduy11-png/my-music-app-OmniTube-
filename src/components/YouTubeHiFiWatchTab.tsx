@@ -524,6 +524,16 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   onCloseTab,
 }) => {
   const isVi = lang === 'vi';
+  const [controlsPortalRoot, setControlsPortalRoot] = useState<HTMLElement | null>(() =>
+    typeof document !== 'undefined'
+      ? document.getElementById('omni-fixed-controls-root')
+      : null
+  );
+  useEffect(() => {
+    if (!controlsPortalRoot && typeof document !== 'undefined') {
+      setControlsPortalRoot(document.getElementById('omni-fixed-controls-root'));
+    }
+  }, [controlsPortalRoot]);
   const [iconPulses, pulseIcon] = useIconPulseMap();
 
   // Authentic YouTube Navigation State (Distinct Desktop Web vs Tablet iPad vs Mobile App)
@@ -7651,17 +7661,21 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       </div>
 
       {/* 3. Floating Mochy-Inspired Liquid Glass Capsule Bottom Dock (Mobile) — Auto-hides in Watch & Omni Music so there is never a double bottom bar */}
-      <nav
-        data-testid="yt-mobile-bottom-nav"
-        data-hidden={isMobileBottomNavHidden ? 'true' : 'false'}
-        aria-hidden={isMobileBottomNavHidden}
-        aria-label={isVi ? 'Điều hướng OmniTube di động' : 'Mobile OmniTube Navigation'}
-        className={`md:hidden absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-3.5 right-3.5 z-30 h-[54px] px-1.5 rounded-full yt-liquid-glass-dock grid grid-cols-5 items-center gap-1 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <nav
+            data-testid="yt-mobile-bottom-nav"
+            data-hidden={isMobileBottomNavHidden ? 'true' : 'false'}
+            aria-hidden={isMobileBottomNavHidden}
+            aria-label={isVi ? 'Điều hướng OmniTube di động' : 'Mobile OmniTube Navigation'}
+            className={`md:hidden fixed bottom-[calc(10px+env(safe-area-inset-bottom,0px))] left-3 right-3 ${
+              controlsPortalRoot ? 'z-50' : 'z-[150]'
+            } pointer-events-auto h-[60px] px-1.5 rounded-full yt-liquid-glass-dock grid grid-cols-5 items-center gap-1 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isMobileBottomNavHidden
             ? 'translate-y-[140%] opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
-        }`}
-      >
+            }`}
+          >
         {/* 1. Home Icon */}
         <button
           type="button"
@@ -7670,7 +7684,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           aria-label={isVi ? 'Trang chủ' : 'Home'}
           className={`h-[42px] rounded-full touch-manipulation flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-90 ${
             activeView === 'home' || activeView === 'subscriptions'
-              ? 'mochy-liquid-pill-active text-white'
+              ? 'omni-floating-nav-active text-white'
               : 'text-white/75 hover:text-white'
           }`}
         >
@@ -7691,7 +7705,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           aria-label="Shorts"
           className={`h-[42px] rounded-full touch-manipulation flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-90 ${
             activeView === 'shorts'
-              ? 'mochy-liquid-pill-active text-white'
+              ? 'omni-floating-nav-active text-white'
               : 'text-white/75 hover:text-white'
           }`}
         >
@@ -7706,7 +7720,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           aria-label="Omni Music"
           className={`h-[42px] rounded-full touch-manipulation flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-90 ${
             activeView === 'omniMusic'
-              ? 'mochy-liquid-pill-active text-white'
+              ? 'omni-floating-nav-active text-white'
               : 'text-white/80 hover:text-white'
           }`}
         >
@@ -7737,7 +7751,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
             activeView === 'history' ||
             activeView === 'liked' ||
             activeView === 'watchLater'
-              ? 'mochy-liquid-pill-active text-white'
+              ? 'omni-floating-nav-active text-white'
               : 'text-white/75 hover:text-white'
           }`}
         >
@@ -7770,7 +7784,9 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
             </span>
           )}
         </button>
-      </nav>
+          </nav>,
+          controlsPortalRoot || document.body
+        )}
 
       {/* Mobile Quick Action Sculpted 3D Liquid Glass Bottom Sheet (Triggered by "+" Circle Button) */}
       {mobileQuickSheetOpen && (
@@ -8058,7 +8074,16 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   );
 
   if (typeof document !== 'undefined') {
-    return createPortal(portalContent, document.body);
+    return createPortal(
+      <>
+        {portalContent}
+        <div
+          id="omni-fixed-controls-root"
+          className="fixed inset-0 z-[125] pointer-events-none"
+        />
+      </>,
+      document.body
+    );
   }
   return portalContent;
 };

@@ -93,18 +93,37 @@ interface OmniMusicPlayerOverlayProps {
 
 type PlayerDrawerMode = 'none' | 'lyrics' | 'queue' | 'info';
 
+function isValidPlayerTrack(value: unknown): value is OmniMusicTrack {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const track = value as Partial<OmniMusicTrack>;
+  return (
+    typeof track.id === 'string' &&
+    typeof track.title === 'string' &&
+    typeof track.artist === 'string' &&
+    typeof track.cover === 'string' &&
+    typeof track.url === 'string' &&
+    typeof track.duration === 'number' &&
+    Number.isFinite(track.duration) &&
+    track.duration >= 0
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   lang,
   open,
-  track,
-  queue,
-  queueIndex,
+  track: trackInput,
+  queue: queueInput,
+  queueIndex: queueIndexInput,
   isPlaying,
   isBuffering,
   playbackError,
   onRetryPlayback,
-  currentTime,
-  duration,
+  currentTime: currentTimeInput,
+  duration: durationInput,
   volume,
   muted,
   shuffle,
@@ -129,6 +148,16 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   onOpenVideoInOmniTube,
 }) => {
   const isVi = lang === 'vi';
+  const track = isValidPlayerTrack(trackInput) ? trackInput : null;
+  const queue = Array.isArray(queueInput) ? queueInput.filter(isValidPlayerTrack) : [];
+  const queueIndex =
+    Number.isInteger(queueIndexInput) && queueIndexInput >= 0 && queueIndexInput < queue.length
+      ? queueIndexInput
+      : 0;
+  const currentTime =
+    Number.isFinite(currentTimeInput) && currentTimeInput >= 0 ? currentTimeInput : 0;
+  const duration =
+    Number.isFinite(durationInput) && durationInput >= 0 ? durationInput : 0;
   const [drawer, setDrawer] = useState<PlayerDrawerMode>('none');
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [syncedRaw, setSyncedRaw] = useState('');
@@ -183,13 +212,28 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     return () => mql.removeEventListener('change', sync);
   }, []);
 
-  const syncedLines = useMemo(() => parseLrcLyrics(syncedRaw), [syncedRaw]);
+  const syncedLines = useMemo(() => {
+    const parsed: unknown = parseLrcLyrics(typeof syncedRaw === 'string' ? syncedRaw : '');
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (line): line is { timeSec: number; text: string } =>
+            Boolean(
+              line &&
+                typeof line === 'object' &&
+                Number.isFinite(line.timeSec) &&
+                typeof line.text === 'string'
+            )
+        )
+      : [];
+  }, [syncedRaw]);
   const plainLinesList = useMemo(
-    () =>
-      plainRaw
+    () => {
+      if (typeof plainRaw !== 'string') return [];
+      return plainRaw
         .split(/\r?\n/)
         .map((l) => l.trim())
-        .filter(Boolean),
+        .filter((line) => typeof line === 'string' && line.length > 0);
+    },
     [plainRaw]
   );
 
@@ -249,10 +293,10 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     fetch(`/api/media/lyrics?${params.toString()}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (cancelled || !data) return;
+        if (cancelled || !isRecord(data)) return;
         setSyncedRaw(typeof data.syncedLyrics === 'string' ? data.syncedLyrics : '');
         setPlainRaw(typeof data.plainLyrics === 'string' ? data.plainLyrics : '');
-        if (data.provider) setLyricsProvider(String(data.provider));
+        if (typeof data.provider === 'string') setLyricsProvider(data.provider);
       })
       .catch(() => {})
       .finally(() => {
@@ -461,7 +505,8 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     if (!isCurrent) {
       return text;
     }
-    const tokens = computeSmoothLyricTokens(text, activeWordProgress.lineProgress);
+    const computedTokens: unknown = computeSmoothLyricTokens(text, activeWordProgress.lineProgress);
+    const tokens = Array.isArray(computedTokens) ? computedTokens : [];
     if (tokens.length === 0) return text;
     return tokens.map((tok, tIdx) => {
       if (tok.isSpace) {

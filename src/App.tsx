@@ -56,11 +56,31 @@ export default function App() {
     try {
       const raw = localStorage.getItem('omni_ui_settings_v1');
       if (raw) {
-        const parsed = JSON.parse(raw);
-        return { ...DEFAULT_UI_SETTINGS, ...parsed };
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const candidate = { ...DEFAULT_UI_SETTINGS, ...parsed };
+          const valid =
+            (candidate.surfaceMode === 'flat' || candidate.surfaceMode === 'glass') &&
+            typeof candidate.glassBlur === 'number' &&
+            Number.isFinite(candidate.glassBlur) &&
+            typeof candidate.glassOpacity === 'number' &&
+            Number.isFinite(candidate.glassOpacity) &&
+            ['pure-white', 'soft-slate', 'flat-carbon', 'midnight-navy'].includes(candidate.canvasPreset) &&
+            typeof candidate.showGrid === 'boolean' &&
+            typeof candidate.accentId === 'string' &&
+            typeof candidate.customAccentHex === 'string' &&
+            ['sharp', 'balanced', 'rounded'].includes(candidate.borderRadius) &&
+            ['compact', 'comfortable'].includes(candidate.density);
+          if (valid) return candidate;
+        }
+        localStorage.removeItem('omni_ui_settings_v1');
       }
     } catch {
-      // ignore
+      try {
+        localStorage.removeItem('omni_ui_settings_v1');
+      } catch {
+        // Storage may be unavailable in the WebView.
+      }
     }
     return DEFAULT_UI_SETTINGS;
   });

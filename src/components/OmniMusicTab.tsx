@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -58,7 +59,6 @@ import {
   getAudioStreamSpecs,
   omniMusicTrackToYTVideo,
   parseYouTubeUrlOrId,
-  pickGachaTrackIndex,
   shouldEngageOmniAudioDsp,
   toOmniMusicTrack,
   type AudioLabSettings,
@@ -82,8 +82,8 @@ import {
 import { loadYouTubeIframeAPI } from './YouTubeCustomPlayer';
 import { AnimatedActionIcon, useIconPulseMap } from './AnimatedActionIcon';
 import { OmniMusicAudioLab } from './OmniMusicAudioLab';
-import { OmniMusicHeroCarousel } from './OmniMusicHeroCarousel';
 import { OmniMusicPlayerOverlay } from './OmniMusicPlayerOverlay';
+import { AppErrorBoundary } from './AppErrorBoundary';
 
 const OMNI_MUSIC_LIKED_KEY = 'omni_music_liked_tracks_v1';
 const OMNI_MUSIC_RECENT_KEY = 'omni_music_recent_tracks_v1';
@@ -132,14 +132,57 @@ const MOOD_FILTERS: { id: string; labelVi: string; labelEn: string; query: strin
   { id: 'acoustic', labelVi: 'Acoustic', labelEn: 'Acoustic', query: 'acoustic guitar chill cafe music' },
 ];
 
-function loadJsonStorage<T>(key: string, fallback: T): T {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isStoredTrack(value: unknown): value is OmniMusicTrack {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.artist === 'string' &&
+    typeof value.cover === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.duration === 'number' &&
+    Number.isFinite(value.duration) &&
+    value.duration >= 0
+  );
+}
+
+function isValidYouTubeTrack(value: unknown): value is YTVideoResult {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.author === 'string' &&
+    typeof value.cover === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.duration === 'number' &&
+    Number.isFinite(value.duration) &&
+    value.duration >= 0
+  );
+}
+
+function loadJsonStorage<T>(
+  key: string,
+  fallback: T,
+  isValid: (value: unknown) => value is T
+): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    if (isValid(parsed)) return parsed;
+    localStorage.removeItem(key);
   } catch {
-    return fallback;
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Storage may be unavailable in the WebView.
+    }
   }
+  return fallback;
 }
 
 function createSyntheticImpulse(
@@ -178,10 +221,10 @@ export interface OmniMusicTabProps {
 
 export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   lang,
-  dailyMusicCards,
-  musicMixes,
-  albums2026,
-  savedMusicPlaylists,
+  dailyMusicCards: dailyMusicCardsInput,
+  musicMixes: musicMixesInput,
+  albums2026: albums2026Input,
+  savedMusicPlaylists: savedMusicPlaylistsInput,
   musicLoading,
   onRefreshMusicFeed,
   onSaveTrackToPlaylist,
@@ -192,6 +235,68 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   onBackToOmniTube,
 }) => {
   const isVi = lang === 'vi';
+  const [controlsPortalRoot, setControlsPortalRoot] = useState<HTMLElement | null>(() =>
+    typeof document !== 'undefined'
+      ? document.getElementById('omni-fixed-controls-root')
+      : null
+  );
+  useEffect(() => {
+    if (!controlsPortalRoot && typeof document !== 'undefined') {
+      setControlsPortalRoot(document.getElementById('omni-fixed-controls-root'));
+    }
+  }, [controlsPortalRoot]);
+  const dailyMusicCards = Array.isArray(dailyMusicCardsInput)
+    ? dailyMusicCardsInput.filter(
+        (card) => isRecord(card) && isValidYouTubeTrack(card.video)
+      )
+    : [];
+  const musicMixes = Array.isArray(musicMixesInput)
+    ? musicMixesInput.filter(
+        (mix) =>
+          isRecord(mix) &&
+          typeof mix.id === 'string' &&
+          typeof mix.title === 'string' &&
+          Array.isArray(mix.tracks)
+      ).map((mix) => ({
+        ...mix,
+        tracks: mix.tracks.filter((track) => isRecord(track) && isValidYouTubeTrack(track.video)),
+        coverGrid: Array.isArray(mix.coverGrid)
+          ? mix.coverGrid.filter((cover) => typeof cover === 'string')
+          : [],
+      }))
+    : [];
+  const albums2026 = Array.isArray(albums2026Input)
+    ? albums2026Input.filter(
+        (album) => isRecord(album) && typeof album.id === 'string' && Array.isArray(album.tracks)
+      ).map((album) => ({
+        ...album,
+        tracks: album.tracks.filter(
+          (track) => isRecord(track) && isValidYouTubeTrack(track.video)
+        ),
+      }))
+    : [];
+  const savedMusicPlaylists = Array.isArray(savedMusicPlaylistsInput)
+    ? savedMusicPlaylistsInput.filter(
+        (playlist) =>
+          isRecord(playlist) &&
+          typeof playlist.id === 'string' &&
+          typeof playlist.name === 'string' &&
+          Array.isArray(playlist.tracks)
+      ).map((playlist) => ({
+        ...playlist,
+        tracks: playlist.tracks.filter(
+          (track) =>
+            isRecord(track) &&
+            typeof track.videoId === 'string' &&
+            typeof track.title === 'string' &&
+            typeof track.author === 'string' &&
+            typeof track.cover === 'string' &&
+            typeof track.url === 'string' &&
+            typeof track.duration === 'number' &&
+            Number.isFinite(track.duration)
+        ),
+      }))
+    : [];
   const [subTab, setSubTab] = useState<OmniMusicSubTab>('home');
   const [activeMoodId, setActiveMoodId] = useState<string>('all');
   const [moodTracks, setMoodTracks] = useState<OmniMusicTrack[]>([]);
@@ -200,11 +305,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
   // Artist detail sub-view
   const [selectedArtist, setSelectedArtist] = useState<MochyArtistProfile | null>(null);
-
-  // Gacha interactive wheel state
-  const [gachaIndex, setGachaIndex] = useState<number>(0);
-  const [gachaSpinning, setGachaSpinning] = useState(false);
-  const [gachaRollCount, setGachaRollCount] = useState(0);
 
   // Search state
   const [searchInput, setSearchInput] = useState('');
@@ -223,22 +323,76 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
   // Persisted Mochy user state
   const [userProfile, setUserProfile] = useState<MochyUserProfile>(() =>
-    loadJsonStorage<MochyUserProfile>(OMNI_MUSIC_PROFILE_KEY, createDefaultMochyProfile())
+    loadJsonStorage<MochyUserProfile>(
+      OMNI_MUSIC_PROFILE_KEY,
+      createDefaultMochyProfile(),
+      (value): value is MochyUserProfile =>
+        isRecord(value) &&
+        typeof value.displayName === 'string' &&
+        typeof value.userCode === 'string' &&
+        typeof value.joinedIso === 'string'
+    )
   );
   const [likedTracks, setLikedTracks] = useState<OmniMusicTrack[]>(() =>
-    loadJsonStorage<OmniMusicTrack[]>(OMNI_MUSIC_LIKED_KEY, [])
+    loadJsonStorage<OmniMusicTrack[]>(
+      OMNI_MUSIC_LIKED_KEY,
+      [],
+      (value): value is OmniMusicTrack[] =>
+        Array.isArray(value) && value.every(isStoredTrack)
+    )
   );
   const [recentTracks, setRecentTracks] = useState<OmniMusicTrack[]>(() =>
-    loadJsonStorage<OmniMusicTrack[]>(OMNI_MUSIC_RECENT_KEY, [])
+    loadJsonStorage<OmniMusicTrack[]>(
+      OMNI_MUSIC_RECENT_KEY,
+      [],
+      (value): value is OmniMusicTrack[] =>
+        Array.isArray(value) && value.every(isStoredTrack)
+    )
   );
   const [listeningSeconds, setListeningSeconds] = useState<number>(() =>
-    loadJsonStorage<number>(OMNI_MUSIC_STATS_KEY, 0)
+    loadJsonStorage<number>(
+      OMNI_MUSIC_STATS_KEY,
+      0,
+      (value): value is number =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0
+    )
   );
   const [playerStyle, setPlayerStyle] = useState<MochyPlayerStyle>(() =>
-    loadJsonStorage<MochyPlayerStyle>(OMNI_MUSIC_STYLE_KEY, 'fullArt')
+    loadJsonStorage<MochyPlayerStyle>(
+      OMNI_MUSIC_STYLE_KEY,
+      'fullArt',
+      (value): value is MochyPlayerStyle =>
+        value === 'vinyl' || value === 'fullArt' || value === 'poster' || value === 'studio'
+    )
   );
   const [audioLab, setAudioLab] = useState<AudioLabSettings>(() =>
-    loadJsonStorage<AudioLabSettings>(OMNI_MUSIC_LAB_KEY, DEFAULT_AUDIO_LAB_SETTINGS)
+    loadJsonStorage<AudioLabSettings>(
+      OMNI_MUSIC_LAB_KEY,
+      DEFAULT_AUDIO_LAB_SETTINGS,
+      (value): value is AudioLabSettings =>
+        isRecord(value) &&
+        Array.isArray(value.eqBands) &&
+        value.eqBands.length === 5 &&
+        value.eqBands.every((band) => typeof band === 'number' && Number.isFinite(band)) &&
+        typeof value.reverbEnabled === 'boolean' &&
+        typeof value.reverbMix === 'number' &&
+        Number.isFinite(value.reverbMix) &&
+        typeof value.reverbSize === 'number' &&
+        Number.isFinite(value.reverbSize) &&
+        typeof value.crossfadeSec === 'number' &&
+        Number.isFinite(value.crossfadeSec) &&
+        (value.audioFormat === 'opus' || value.audioFormat === 'mp3') &&
+        (value.eqPreset === 'flat' ||
+          value.eqPreset === 'bassBoost' ||
+          value.eqPreset === 'vocal' ||
+          value.eqPreset === 'acoustic' ||
+          value.eqPreset === 'studio' ||
+          value.eqPreset === 'lateNight') &&
+        (value.reverbRoom === 'room' ||
+          value.reverbRoom === 'studio' ||
+          value.reverbRoom === 'hall' ||
+          value.reverbRoom === 'plate')
+    )
   );
 
   // Playback engine state
@@ -366,12 +520,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       if (card?.video?.id) raw.push(toOmniMusicTrack(card.video));
     }
     for (const mix of musicMixes) {
-      for (const tr of mix.tracks) {
+      for (const tr of Array.isArray(mix?.tracks) ? mix.tracks : []) {
         if (tr?.video?.id) raw.push(toOmniMusicTrack(tr.video));
       }
     }
     for (const alb of albums2026) {
-      for (const tr of alb.tracks) {
+      for (const tr of Array.isArray(alb?.tracks) ? alb.tracks : []) {
         if (tr?.video?.id) raw.push(toOmniMusicTrack(tr.video));
       }
     }
@@ -403,10 +557,15 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
           ...(Array.isArray(charts.trendingTracks) ? charts.trendingTracks : []),
           ...(Array.isArray(charts.newReleases) ? charts.newReleases : []),
         ];
-        chartItems.forEach((item: YTVideoResult) => collected.push(toOmniMusicTrack(item)));
+        chartItems
+          .filter(isValidYouTubeTrack)
+          .forEach((item) => collected.push(toOmniMusicTrack(item)));
       }
       [vpop, chill, globalPop].forEach((bucket) => {
-        bucket.forEach((item: YTVideoResult) => collected.push(toOmniMusicTrack(item)));
+        if (!Array.isArray(bucket)) return;
+        bucket
+          .filter(isValidYouTubeTrack)
+          .forEach((item) => collected.push(toOmniMusicTrack(item)));
       });
       if (collected.length > 0) {
         setBootstrapTracks(deduplicateOmniMusicTracks(collected));
@@ -438,14 +597,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
   const visibleHomeTracks = activeMoodId === 'all' ? allHomeTracks : moodTracks;
   const gachaPool = visibleHomeTracks.length > 0 ? visibleHomeTracks : allHomeTracks;
-  const safeGachaIdx = gachaPool.length > 0 ? gachaIndex % gachaPool.length : 0;
-  const heroTrack = gachaPool[safeGachaIdx] || allHomeTracks[0] || null;
-
-  // Adjacent tracks for Mochy's cascading vertical Gacha album reel
-  const gachaPrevTrack =
-    gachaPool.length > 1 ? gachaPool[(safeGachaIdx - 1 + gachaPool.length) % gachaPool.length] : heroTrack;
-  const gachaNextTrack =
-    gachaPool.length > 1 ? gachaPool[(safeGachaIdx + 1) % gachaPool.length] : heroTrack;
+  const heroTrack = gachaPool[0] || allHomeTracks[0] || null;
 
   const quickPickTracks = visibleHomeTracks.slice(0, 8);
   const topChartTracks = allHomeTracks.slice(0, 8);
@@ -463,9 +615,13 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     ];
     if (musicMixes.length > 0) {
       return musicMixes.slice(0, 6).map((mix, idx) => {
-        const tracks = mix.tracks.map((t) => toOmniMusicTrack(t.video));
-        const covers = (mix.coverGrid.length >= 4
-          ? mix.coverGrid
+        const sourceTracks = Array.isArray(mix?.tracks) ? mix.tracks : [];
+        const tracks = sourceTracks
+          .filter((t) => isRecord(t) && isRecord(t.video) && typeof t.video.id === 'string')
+          .map((t) => toOmniMusicTrack(t.video));
+        const coverGrid = Array.isArray(mix?.coverGrid) ? mix.coverGrid : [];
+        const covers = (coverGrid.length >= 4
+          ? coverGrid
           : tracks.map((t) => upgradeYouTubeThumbnailUrl(t.cover, t.id))
         ).slice(0, 4);
         return {
@@ -519,7 +675,10 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     }[] = [];
 
     savedMusicPlaylists.forEach((pl) => {
-      const tracks: OmniMusicTrack[] = pl.tracks.map((t) => ({
+      const playlistTracks = Array.isArray(pl?.tracks) ? pl.tracks : [];
+      const tracks: OmniMusicTrack[] = playlistTracks
+        .filter((t) => isRecord(t) && typeof t.videoId === 'string' && typeof t.title === 'string')
+        .map((t) => ({
         id: t.videoId,
         title: t.title,
         artist: t.author,
@@ -529,12 +688,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         views: t.views,
         viewText: t.viewText,
         source: 'YouTube Music',
-      }));
+        }));
       const covers = tracks.slice(0, 4).map((t) => upgradeYouTubeThumbnailUrl(t.cover, t.id));
       cards.push({
         id: `saved-mosaic-${pl.id}`,
         title: pl.name,
-        subtitle: `${pl.tracks.length} ${isVi ? 'bài hát' : 'tracks'}`,
+        subtitle: `${tracks.length} ${isVi ? 'bài hát' : 'tracks'}`,
         covers,
         tracks,
         saved: pl,
@@ -596,7 +755,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     [genreDiscoveryCards]
   );
 
-  const currentTrack = queue[queueIndex] || null;
+  const queueCandidate = Array.isArray(queue) ? queue[queueIndex] : null;
+  const currentTrack = isStoredTrack(queueCandidate) ? queueCandidate : null;
   currentTrackIdRef.current = currentTrack?.id || null;
   const audioDspEnabled = shouldEngageOmniAudioDsp(
     audioLab.eqBands,
@@ -646,22 +806,30 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     if (!clean) return [];
     try {
       const musicTracks = await searchYouTubeMusic(clean);
-      if (musicTracks.length) {
-        return deduplicateOmniMusicTracks(musicTracks.map(toOmniMusicTrack));
+      const safeMusicTracks = Array.isArray(musicTracks)
+        ? musicTracks.filter(isValidYouTubeTrack)
+        : [];
+      if (safeMusicTracks.length) {
+        return deduplicateOmniMusicTracks(safeMusicTracks.map(toOmniMusicTrack));
       }
     } catch {
       const fallback = await searchYouTube(`${clean} official audio`, { type: 'video' });
-      return deduplicateOmniMusicTracks(fallback.items.map(toOmniMusicTrack));
+      const safeItems = Array.isArray(fallback?.items)
+        ? fallback.items.filter(isValidYouTubeTrack)
+        : [];
+      return deduplicateOmniMusicTracks(safeItems.map(toOmniMusicTrack));
     }
     const fallback = await searchYouTube(`${clean} official audio`, { type: 'video' });
-    return deduplicateOmniMusicTracks(fallback.items.map(toOmniMusicTrack));
+    const safeItems = Array.isArray(fallback?.items)
+      ? fallback.items.filter(isValidYouTubeTrack)
+      : [];
+    return deduplicateOmniMusicTracks(safeItems.map(toOmniMusicTrack));
   }, []);
 
   const handleSelectMood = useCallback(
     async (moodId: string) => {
       setActiveMoodId(moodId);
       setSelectedArtist(null);
-      setGachaIndex(0);
       if (moodId === 'all') return;
       const mood = MOOD_FILTERS.find((m) => m.id === moodId);
       if (!mood?.query) return;
@@ -1038,20 +1206,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     ]
   );
 
-  // Interactive Mochy "Gacha đây! — quay thôi!!" spin handler
-  const handleSpinGacha = useCallback(() => {
-    if (gachaPool.length === 0) return;
-    setGachaSpinning(true);
-    setGachaRollCount((c) => c + 1);
-    const nextIdx = pickGachaTrackIndex(gachaPool.length, safeGachaIdx);
-    setGachaIndex(nextIdx);
-
-    window.setTimeout(() => {
-      setGachaSpinning(false);
-      playTrackInQueue(gachaPool, nextIdx, false, true);
-    }, 520);
-  }, [gachaPool, safeGachaIdx, playTrackInQueue]);
-
   // Quick YouTube / YouTube Music URL or Song Name Importer inside Library (Screenshot 2)
   const handleImportYouTubeTrack = useCallback(
     async (e: React.FormEvent) => {
@@ -1187,7 +1341,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     const audioEl = audioRef.current;
     if (!audioEl || !currentTrack) {
       if (heroTrack) {
-        playTrackInQueue(gachaPool, safeGachaIdx);
+        playTrackInQueue(gachaPool, 0);
       }
       return;
     }
@@ -1227,7 +1381,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     currentTrack,
     heroTrack,
     gachaPool,
-    safeGachaIdx,
     isPlaying,
     ensureAudioDspConnected,
     playTrackInQueue,
@@ -1244,7 +1397,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     const audioEl = audioRef.current;
     if (!audioEl || !currentTrack) {
       if (heroTrack) {
-        playTrackInQueue(gachaPool, safeGachaIdx);
+        playTrackInQueue(gachaPool, 0);
       }
       return;
     }
@@ -1269,7 +1422,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     currentTrack,
     heroTrack,
     gachaPool,
-    safeGachaIdx,
     ensureAudioDspConnected,
     playTrackInQueue,
     onPlaybackStarted,
@@ -1574,8 +1726,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     { id: 'audioLab', labelVi: 'Hồ sơ & DSP', labelEn: 'Hub & DSP', icon: OmniMusicEmblem },
   ];
 
+  const safeCurrentTime = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const miniProgressPct =
-    duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+    safeDuration > 0
+      ? Math.min(100, Math.max(0, (safeCurrentTime / safeDuration) * 100))
+      : 0;
 
   // Library bento cover helpers (tilted fanned covers matching Screenshot 2!)
   const songBentoCovers = (likedTracks.length > 0 ? likedTracks : allHomeTracks).slice(0, 2);
@@ -1664,11 +1820,17 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       />
 
       {/* Main Content Container */}
-      <div className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-[calc(9rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(7rem+env(safe-area-inset-bottom,0px))] space-y-8">
-        {/* Mochy-Style Sticky Progressive Blur Top Navigation Bar */}
+      <div
+        className={`relative z-10 max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 ${
+          !selectedArtist && subTab === 'home'
+            ? 'pt-0'
+            : 'pt-[calc(4.5rem+env(safe-area-inset-top,0px))]'
+        } pb-[calc(165px+env(safe-area-inset-bottom,0px))] space-y-8`}
+      >
+        {/* Transparent overlay top bar */}
         <header
           data-testid="omni-music-sticky-header"
-          className="sticky top-0 z-30 mochy-top-blur-bar pt-[calc(0.625rem+env(safe-area-inset-top,0px))] pb-2.5 sm:pt-[calc(0.75rem+env(safe-area-inset-top,0px))] sm:pb-3 flex items-center justify-between gap-3"
+          className="absolute inset-x-0 top-[env(safe-area-inset-top,0px)] z-20 px-4 sm:px-6 lg:px-8 pt-2.5 sm:pt-3 flex items-center justify-between gap-3"
         >
           <button
             type="button"
@@ -1678,36 +1840,27 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             }}
             className="relative z-10 flex items-center gap-2.5 text-left cursor-pointer group shrink-0"
           >
-            {/* Mobile Mochy Editorial Large Rounded Title ("Trang chủ" / "Tìm kiếm" / "Thư viện") */}
-            <div className="md:hidden leading-none">
-              <div className="font-display-rounded text-[30px] font-extrabold tracking-[-0.035em] text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.65)]">
-                {selectedArtist
-                  ? selectedArtist.name
-                  : subTab === 'home'
-                  ? isVi
-                    ? 'Trang chủ'
-                    : 'Home'
-                  : subTab === 'search'
-                  ? isVi
-                    ? 'Tìm kiếm'
-                    : 'Search'
-                  : subTab === 'library'
-                  ? isVi
-                    ? 'Thư viện'
-                    : 'Library'
-                  : isVi
-                  ? 'Hồ sơ & DSP'
-                  : 'Audio Lab'}
-              </div>
-            </div>
-
-            {/* Desktop / Tablet Emblem + Editorial Rounded Title */}
-            <span className="hidden md:flex w-9 h-9 rounded-2xl bg-white text-black items-center justify-center shadow-[0_6px_18px_rgba(255,255,255,0.14)] group-hover:scale-[1.04] transition-transform duration-200">
-              <OmniMusicEmblem className="w-5 h-5" />
+            <span className="flex w-9 h-9 rounded-full text-white items-center justify-center group-hover:scale-[1.04] transition-transform duration-200 drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
+              <OmniMusicEmblem className="w-6 h-6" />
             </span>
-            <div className="hidden md:block leading-none">
+            <div className="hidden sm:block leading-none">
               <div className="font-display-rounded text-[18px] lg:text-[19px] font-extrabold tracking-[-0.03em] text-white">
-                Omni Music
+                {selectedArtist?.name ||
+                  (subTab === 'home'
+                    ? isVi
+                      ? 'Trang chủ'
+                      : 'Home'
+                    : subTab === 'search'
+                    ? isVi
+                      ? 'Tìm kiếm'
+                      : 'Search'
+                    : subTab === 'library'
+                    ? isVi
+                      ? 'Thư viện'
+                      : 'Library'
+                    : isVi
+                    ? 'Hồ sơ & DSP'
+                    : 'Audio Lab')}
               </div>
               <div className="hidden lg:block text-[11px] font-medium text-white/55 mt-0.5">
                 {isVi ? 'Nguồn phát YouTube Music' : 'Powered by YouTube Music'}
@@ -1753,7 +1906,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                 data-testid="omni-music-back-to-omnitube"
                 onClick={onBackToOmniTube}
                 aria-label={isVi ? 'Quay lại OmniTube' : 'Back to OmniTube'}
-                className="md:hidden h-9 px-3 rounded-full mochy-nested-pill text-[11.5px] font-bold text-white/95 inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer"
+                className="hidden h-9 px-3 rounded-full mochy-nested-pill text-[11.5px] font-bold text-white/95 items-center gap-1.5 active:scale-95 transition cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>OmniTube</span>
@@ -1794,7 +1947,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                 setSubTab('audioLab');
               }}
               aria-label={isVi ? 'Hồ sơ & DSP' : 'Profile & DSP'}
-              className="md:hidden w-9 h-9 rounded-full mochy-nested-pill text-white text-xs font-display-rounded font-extrabold flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-full border border-white/20 bg-white/[0.12] text-white text-xs font-display-rounded font-extrabold flex items-center justify-center cursor-pointer shadow-[0_2px_12px_rgba(0,0,0,0.4)]"
             >
               {(userProfile.displayName || 'O').slice(0, 1).toUpperCase()}
             </button>
@@ -1976,37 +2129,49 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         {/* ===================== SUB-VIEW 1: HOME (Screenshot 1 Gacha + Multi-Shelf Discovery) ===================== */}
         {!selectedArtist && subTab === 'home' && (
           <div data-testid="omni-music-home-view" className="space-y-9 mochy-view-enter">
-            {/* ==================== 5-STYLE HORIZONTAL SWIPE + AUTO-ADVANCE HERO CAROUSEL ==================== */}
-            <OmniMusicHeroCarousel
-              isVi={isVi}
-              gachaPool={gachaPool}
-              safeGachaIdx={safeGachaIdx}
-              heroTrack={heroTrack}
-              gachaPrevTrack={gachaPrevTrack}
-              gachaNextTrack={gachaNextTrack}
-              gachaSpinning={gachaSpinning}
-              gachaRollCount={gachaRollCount}
-              topArtists={topArtists}
-              currentTrack={currentTrack}
-              isPlaying={isPlaying}
-              likedIdSet={likedIdSet}
-              audioCodecBadge={getAudioStreamSpecs(audioLab.audioFormat).shortBadge}
-              playerExpanded={playerExpanded}
-              heroLikePulse={pulses['hero-like']}
-              onPlayQueue={playTrackInQueue}
-              onPlayInVinylStyle={(tracks, startIdx = 0) => {
-                setPlayerStyle('vinyl');
-                playTrackInQueue(tracks, startIdx, true);
-              }}
-              onSpinGacha={handleSpinGacha}
-              onSetGachaIndex={setGachaIndex}
-              onToggleLike={(track) => {
-                pulseIcon('hero-like');
-                handleToggleLike(track);
-              }}
-              onSaveTrack={(track) => onSaveTrackToPlaylist(omniMusicTrackToYTVideo(track))}
-              onSelectArtist={(artist) => setSelectedArtist(artist)}
-            />
+            <section
+              data-testid="omni-music-hero-card"
+              className="relative left-1/2 -translate-x-1/2 w-screen h-[56dvh] min-h-[410px] max-h-[720px] overflow-hidden bg-[#101014]"
+            >
+              {heroTrack && (
+                <img
+                  src={upgradeYouTubeThumbnailUrl(heroTrack.cover, heroTrack.id)}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(event) => handleYouTubeThumbError(event.currentTarget, heroTrack.id)}
+                  className="absolute inset-0 h-full w-full object-cover object-center"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.05) 30%, rgba(0,0,0,0.72) 72%, #000000 100%)',
+                }}
+              />
+              <div className="absolute inset-x-4 bottom-8 z-10 sm:inset-x-8 sm:bottom-10 lg:inset-x-[max(2rem,calc((100vw-1280px)/2))]">
+                <p className="text-sm text-white/70">
+                  {isVi ? 'Vì bạn hay nghe ' : 'Because you listen to '}
+                  <span className="font-bold text-white">{heroTrack?.artist || 'YouTube Music'}</span>
+                </p>
+                <h1 className="mt-2 line-clamp-2 max-w-3xl font-display-rounded text-[34px] font-extrabold leading-[1.05] tracking-[-0.04em] text-white drop-shadow-[0_3px_18px_rgba(0,0,0,0.5)] sm:text-5xl">
+                  {heroTrack?.title || (isVi ? 'Khám phá âm nhạc mới' : 'Discover new music')}
+                </h1>
+                <button
+                  type="button"
+                  data-testid="omni-music-hero-play-btn"
+                  disabled={!heroTrack}
+                  onClick={() => {
+                    if (heroTrack) playTrackInQueue(gachaPool, 0);
+                  }}
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-[rgba(255,255,255,0.78)] px-5 text-sm font-bold text-[#111] transition hover:bg-white active:scale-95 disabled:opacity-50"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  {isVi ? 'Phát' : 'Play'}
+                </button>
+              </div>
+            </section>
 
             {/* ==================== PHÁT GẦN ĐÂY & WARM-GOLD LIKED TILE ==================== */}
             <section className="space-y-3.5">
@@ -2066,13 +2231,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                     setLibraryFilter('liked');
                     setSubTab('library');
                   }}
-                  className="snap-start w-[156px] sm:w-[174px] shrink-0 text-left group cursor-pointer"
+                  className="snap-start w-[148px] shrink-0 text-left group cursor-pointer"
                 >
                   <div
                     className="w-full aspect-square rounded-[24px] border border-white/[0.08] flex items-center justify-center shadow-[0_14px_34px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] group-hover:scale-[1.03] transition-transform duration-300"
                     style={{
-                      background:
-                        'radial-gradient(circle at 75% 80%, rgba(168, 148, 46, 0.72), rgba(74, 72, 62, 0.75) 55%, rgba(44, 46, 52, 0.85) 100%)',
+                      background: 'linear-gradient(135deg, #4b5d67, #7a7468, #534c63)',
                     }}
                   >
                     <Heart className="w-12 h-12 text-white stroke-[2.2]" />
@@ -2099,7 +2263,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                         onPointerEnter={() => prewarmTrack(track.id)}
                         onClick={() => playTrackInQueue(list, idx)}
                         style={{ '--mochy-i': idx } as React.CSSProperties}
-                        className="snap-start mochy-stagger-in w-[156px] sm:w-[174px] shrink-0 text-left group cursor-pointer"
+                        className="snap-start mochy-stagger-in w-[148px] shrink-0 text-left group cursor-pointer"
                       >
                         <div className="relative w-full aspect-square rounded-[24px] overflow-hidden bg-[#141418] border border-white/[0.08] shadow-[0_14px_32px_rgba(0,0,0,0.45)]">
                           <img
@@ -3887,18 +4051,19 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         )}
       </div>
 
-      {/* ===================== PROGRESSIVE BOTTOM BLUR SCRIM (MOBILE) ===================== */}
-      <div
-        aria-hidden="true"
-        className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 h-[calc(116px+env(safe-area-inset-bottom,0px))] z-[112] mochy-bottom-blur-scrim"
-      />
-
-      {/* ===================== FLOATING MOCHY BORDERLESS SOFT-BLUR MINI PLAYER BAR (Screenshots 1, 7, 8) ===================== */}
-      {currentTrack && (
-        <div
-          data-testid="omni-music-mini-player"
-          className="fixed left-3.5 right-3.5 md:left-auto md:right-5 lg:right-6 bottom-[calc(78px+env(safe-area-inset-bottom,0px))] md:bottom-[calc(14px+env(safe-area-inset-bottom,0px))] z-[115] md:w-[376px] lg:w-[416px] rounded-[20px] mochy-glass-dock"
-        >
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            {/* Bottom scrim and glass controls are portaled to avoid transformed page ancestors. */}
+            <div
+              aria-hidden="true"
+              className="md:hidden pointer-events-none fixed inset-x-0 bottom-0 h-[calc(116px+env(safe-area-inset-bottom,0px))] z-[49] mochy-bottom-blur-scrim"
+            />
+            {currentTrack && (
+              <div
+                data-testid="omni-music-mini-player"
+                className="fixed left-3 right-3 bottom-[calc(78px+env(safe-area-inset-bottom,0px))] z-[51] rounded-[20px] omni-music-mini-player-glass md:left-auto md:right-5 md:bottom-[calc(14px+env(safe-area-inset-bottom,0px))] md:w-[376px] lg:right-6 lg:w-[416px]"
+              >
           <div className="px-3.5 py-2.5 flex items-center gap-3">
             <button
               type="button"
@@ -3906,7 +4071,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
               onClick={() => setPlayerExpanded(true)}
               className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
             >
-              <div className="w-11 h-11 rounded-[12px] overflow-hidden bg-zinc-900 shrink-0 shadow-md">
+              <div className="w-[42px] h-[42px] rounded-[10px] overflow-hidden bg-zinc-900 shrink-0 shadow-md">
                 <img
                   key={currentTrack.id}
                   src={upgradeYouTubeThumbnailUrl(currentTrack.cover, currentTrack.id)}
@@ -3917,11 +4082,11 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                 />
               </div>
               <div key={currentTrack.id} className="mochy-lyric-spotlight-enter min-w-0 flex-1">
-                <div className="font-display-rounded text-[14px] font-bold text-white truncate">
+                <div className="omni-mini-player-title font-display-rounded text-[14px] font-bold text-white truncate">
                   {currentTrack.title}
                 </div>
                 <div className="text-[12px] text-white/60 truncate">
-                  {playbackError || currentTrack.artist}
+                  {`${currentTrack.artist} — ${currentTrack.title}`}
                 </div>
               </div>
             </button>
@@ -3981,89 +4146,97 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
               style={{ transform: `scaleX(${miniProgressPct / 100})` }}
             />
           </div>
-        </div>
-      )}
+              </div>
+            )}
 
-      {/* ===================== SINGLE MOBILE MOCHY FLOATING LIQUID GLASS PILL DOCK ===================== */}
-      <nav
-        data-testid="omni-music-mobile-dock"
-        aria-label={isVi ? 'Thanh điều hướng Omni Music' : 'Omni Music dock'}
-        className="md:hidden fixed left-3.5 right-3.5 bottom-[calc(14px+env(safe-area-inset-bottom,0px))] z-[114] h-[54px] px-2 rounded-full mochy-glass-dock grid grid-cols-4 items-center gap-1"
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = subTab === item.id && !selectedArtist;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              data-testid={`omni-music-mobile-tab-${item.id}`}
-              onClick={() => {
-                setSelectedArtist(null);
-                setSubTab(item.id);
-              }}
-              aria-label={isVi ? item.labelVi : item.labelEn}
-              aria-current={active ? 'page' : undefined}
-              className={`h-10 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
-                active
-                  ? 'mochy-liquid-pill-active text-white'
-                  : 'text-white/65 hover:text-white'
-              }`}
+            {/* Single floating four-tab Mochy pill dock */}
+            <nav
+              data-testid="omni-music-mobile-dock"
+              aria-label={isVi ? 'Thanh điều hướng Omni Music' : 'Omni Music dock'}
+              className="md:hidden fixed left-3 right-3 bottom-[calc(10px+env(safe-area-inset-bottom,0px))] z-[50] h-[60px] px-1.5 rounded-full omni-music-dock-glass grid grid-cols-4 items-center gap-1"
             >
-              <Icon className="w-5 h-5 shrink-0" />
-            </button>
-          );
-        })}
-      </nav>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = subTab === item.id && !selectedArtist;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`omni-music-mobile-tab-${item.id}`}
+                    onClick={() => {
+                      setSelectedArtist(null);
+                      setSubTab(item.id);
+                    }}
+                    aria-label={isVi ? item.labelVi : item.labelEn}
+                    aria-current={active ? 'page' : undefined}
+                    className={`h-12 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+                      active
+                        ? 'omni-floating-nav-active text-white'
+                        : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 shrink-0" />
+                  </button>
+                );
+              })}
+            </nav>
+          </>,
+          controlsPortalRoot || document.body
+        )}
 
       {/* ===================== FULLSCREEN MOCHY PLAYER OVERLAY ===================== */}
-      <OmniMusicPlayerOverlay
-        lang={lang}
-        open={playerExpanded}
-        track={currentTrack}
-        queue={queue}
-        queueIndex={queueIndex}
-        isPlaying={isPlaying}
-        isBuffering={isBuffering}
-        playbackError={playbackError}
-        onRetryPlayback={handleRetryPlayback}
-        currentTime={currentTime}
-        duration={duration}
-        volume={volume}
-        muted={muted}
-        shuffle={shuffle}
-        repeatMode={repeatMode}
-        isLiked={Boolean(currentTrack && likedIdSet.has(currentTrack.id))}
-        playerStyle={playerStyle}
-        audioLab={audioLab}
-        onChangePlayerStyle={setPlayerStyle}
+      <AppErrorBoundary
+        key={playerExpanded ? 'player-open' : 'player-closed'}
         onClose={() => setPlayerExpanded(false)}
-        onTogglePlay={handleTogglePlay}
-        onPrev={() => handleStepTrack(-1)}
-        onNext={() => handleStepTrack(1)}
-        onSeek={handleSeek}
-        onChangeVolume={(v) => {
-          setMuted(false);
-          setVolume(v);
-        }}
-        onToggleMute={() => setMuted((m) => !m)}
-        onToggleShuffle={() => setShuffle((s) => !s)}
-        onCycleRepeat={() =>
-          setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
-        }
-        onToggleLike={handleToggleLike}
-        onSaveToPlaylist={(tr) => onSaveTrackToPlaylist(omniMusicTrackToYTVideo(tr))}
-        onSelectQueueIndex={(idx) => playTrackInQueue(queue, idx, false)}
-        onOpenAudioLab={() => {
-          setSelectedArtist(null);
-          setSubTab('audioLab');
-        }}
-        onOpenVideoInOmniTube={
-          onOpenVideoInOmniTube
-            ? (tr) => onOpenVideoInOmniTube(omniMusicTrackToYTVideo(tr))
-            : undefined
-        }
-      />
+      >
+        <OmniMusicPlayerOverlay
+          lang={lang}
+          open={playerExpanded}
+          track={currentTrack}
+          queue={queue}
+          queueIndex={queueIndex}
+          isPlaying={isPlaying}
+          isBuffering={isBuffering}
+          playbackError={playbackError}
+          onRetryPlayback={handleRetryPlayback}
+          currentTime={safeCurrentTime}
+          duration={safeDuration}
+          volume={volume}
+          muted={muted}
+          shuffle={shuffle}
+          repeatMode={repeatMode}
+          isLiked={Boolean(currentTrack && likedIdSet.has(currentTrack.id))}
+          playerStyle={playerStyle}
+          audioLab={audioLab}
+          onChangePlayerStyle={setPlayerStyle}
+          onClose={() => setPlayerExpanded(false)}
+          onTogglePlay={handleTogglePlay}
+          onPrev={() => handleStepTrack(-1)}
+          onNext={() => handleStepTrack(1)}
+          onSeek={handleSeek}
+          onChangeVolume={(v) => {
+            setMuted(false);
+            setVolume(v);
+          }}
+          onToggleMute={() => setMuted((m) => !m)}
+          onToggleShuffle={() => setShuffle((s) => !s)}
+          onCycleRepeat={() =>
+            setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
+          }
+          onToggleLike={handleToggleLike}
+          onSaveToPlaylist={(tr) => onSaveTrackToPlaylist(omniMusicTrackToYTVideo(tr))}
+          onSelectQueueIndex={(idx) => playTrackInQueue(queue, idx, false)}
+          onOpenAudioLab={() => {
+            setSelectedArtist(null);
+            setSubTab('audioLab');
+          }}
+          onOpenVideoInOmniTube={
+            onOpenVideoInOmniTube
+              ? (tr) => onOpenVideoInOmniTube(omniMusicTrackToYTVideo(tr))
+              : undefined
+          }
+        />
+      </AppErrorBoundary>
     </div>
   );
 };
