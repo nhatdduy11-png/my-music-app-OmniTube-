@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   selectOptimalYouTubeMusicFormat,
-  buildYouTubeMusicAudioUrl,
   isSafeUpstreamAudioUrl,
   hasValidAudioMagicBytes,
   shouldAttemptYouTubeMusicAudio,
@@ -24,25 +23,6 @@ test('selectOptimalYouTubeMusicFormat defaults to fast universal 48kHz MP3 and s
   assert.equal(selectOptimalYouTubeMusicFormat(undefined), 'mp3');
   assert.equal(selectOptimalYouTubeMusicFormat('probably', true), 'opus');
   assert.equal(selectOptimalYouTubeMusicFormat('', true), 'mp3');
-});
-
-test('buildYouTubeMusicAudioUrl validates videoId and formats start offset cleanly', () => {
-  assert.equal(
-    buildYouTubeMusicAudioUrl('kJQP7kiw5Fk', 'opus'),
-    '/api/media/yt-music-audio/kJQP7kiw5Fk?format=opus'
-  );
-  assert.equal(
-    buildYouTubeMusicAudioUrl('kJQP7kiw5Fk', 'mp3', 125.8),
-    '/api/media/yt-music-audio/kJQP7kiw5Fk?format=mp3&start=125'
-  );
-  // Ignore tiny < 2s start offset so instant cached start works
-  assert.equal(
-    buildYouTubeMusicAudioUrl('kJQP7kiw5Fk', 'opus', 1.4),
-    '/api/media/yt-music-audio/kJQP7kiw5Fk?format=opus'
-  );
-  // Reject invalid / traversal IDs
-  assert.equal(buildYouTubeMusicAudioUrl('../etc/passwd', 'opus'), '');
-  assert.equal(buildYouTubeMusicAudioUrl('short', 'mp3'), '');
 });
 
 test('isSafeUpstreamAudioUrl blocks loopback, metadata, private IPs, and mismatched vid params', () => {

@@ -58,29 +58,6 @@ export function selectOptimalYouTubeMusicFormat(
 }
 
 /**
- * Builds the local backend streaming endpoint URL for a YouTube Music audio stream.
- * Strictly validates the 11-character videoId and clamps start offset.
- */
-export function buildYouTubeMusicAudioUrl(
-  videoId: string,
-  format: YouTubeMusicAudioFormat,
-  startSec = 0
-): string {
-  const cleanId = String(videoId || '').trim();
-  if (!YT_ID_REGEX.test(cleanId)) return '';
-  const safeFmt: YouTubeMusicAudioFormat = format === 'opus' ? 'opus' : 'mp3';
-  const clampedStart =
-    Number.isFinite(startSec) && startSec >= 2
-      ? Math.min(14400, Math.floor(startSec))
-      : 0;
-  const qs = new URLSearchParams({ format: safeFmt });
-  if (clampedStart > 0) {
-    qs.set('start', String(clampedStart));
-  }
-  return `/api/media/yt-music-audio/${encodeURIComponent(cleanId)}?${qs.toString()}`;
-}
-
-/**
  * Validates that an upstream audio tunnel URL is strictly public HTTP(S),
  * never targets loopback / link-local / private RFC1918 networks, and
  * matches the expected YouTube videoId when a `vid` query parameter is present.

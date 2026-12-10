@@ -68,6 +68,13 @@ import {
   type OmniMusicSubTab,
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
+import {
+  getYouTubeAudioStreamUrl,
+  getYouTubeErrorCode,
+  getYouTubeMusicCharts,
+  searchYouTube,
+  searchYouTubeMusic,
+} from '../utils/youtubeClient';
 import { AnimatedActionIcon, useIconPulseMap } from './AnimatedActionIcon';
 import { OmniMusicAudioLab } from './OmniMusicAudioLab';
 import { OmniMusicHeroCarousel } from './OmniMusicHeroCarousel';
@@ -173,6 +180,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const [activeMoodId, setActiveMoodId] = useState<string>('all');
   const [moodTracks, setMoodTracks] = useState<OmniMusicTrack[]>([]);
   const [moodLoading, setMoodLoading] = useState(false);
+  const [musicDataError, setMusicDataError] = useState<string | null>(null);
 
   // Artist detail sub-view
   const [selectedArtist, setSelectedArtist] = useState<MochyArtistProfile | null>(null);
@@ -187,6 +195,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const [searchQuerySubmitted, setSearchQuerySubmitted] = useState('');
   const [searchResults, setSearchResults] = useState<OmniMusicTrack[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   // Library state (Screenshot 2)
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'liked' | 'playlists' | 'albums' | 'recent' | 'artists'>('all');
@@ -266,14 +275,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     (videoId?: string | null) => {
       const id = String(videoId || '').trim();
       if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) return;
-      const cacheKey = `${id}:${audioLabRef.current.audioFormat}`;
+      const cacheKey = id;
       if (prewarmedIdsRef.current.has(cacheKey)) return;
       prewarmedIdsRef.current.add(cacheKey);
-      fetch('/api/media/yt-music-prewarm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoId: id, format: audioLabRef.current.audioFormat }),
-      }).catch(() => {});
+      void getYouTubeAudioStreamUrl(id).catch(() => {
+        prewarmedIdsRef.current.delete(cacheKey);
+      });
     },
     []
   );
@@ -347,21 +354,18 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
   const loadDiscoveryBootstrap = useCallback(async () => {
     setBootstrapLoading(true);
+    setMusicDataError(null);
     try {
-      const endpoints = [
-        fetch('/api/media/youtube-music-charts').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/media/youtube-music-search?q=' + encodeURIComponent('nhạc chill indie ballad việt hay nhất'))
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/media/youtube-music-search?q=' + encodeURIComponent('V-Pop hit 2026 Sơn Tùng HIEUTHUHAI Wren Evans'))
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/media/youtube-music-search?q=' + encodeURIComponent('Top Pop Hits 2026 Bruno Mars Billie Eilish The Weeknd'))
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ];
-
-      const [charts, chill, vpop, globalPop] = await Promise.all(endpoints);
+      const [chartsResult, chillResult, vpopResult, globalPopResult] = await Promise.allSettled([
+        getYouTubeMusicCharts(),
+        searchYouTubeMusic('nhạc chill indie ballad việt hay nhất'),
+        searchYouTubeMusic('V-Pop hit 2026 Sơn Tùng HIEUTHUHAI Wren Evans'),
+        searchYouTubeMusic('Top Pop Hits 2026 Bruno Mars Billie Eilish The Weeknd'),
+      ]);
+      const charts = chartsResult.status === 'fulfilled' ? chartsResult.value : null;
+      const chill = chillResult.status === 'fulfilled' ? chillResult.value : [];
+      const vpop = vpopResult.status === 'fulfilled' ? vpopResult.value : [];
+      const globalPop = globalPopResult.status === 'fulfilled' ? globalPopResult.value : [];
       const collected: OmniMusicTrack[] = [];
       if (charts) {
         const chartItems = [
@@ -371,13 +375,20 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         chartItems.forEach((item: YTVideoResult) => collected.push(toOmniMusicTrack(item)));
       }
       [vpop, chill, globalPop].forEach((bucket) => {
-        if (Array.isArray(bucket?.items)) {
-          bucket.items.forEach((item: YTVideoResult) => collected.push(toOmniMusicTrack(item)));
-        }
+        bucket.forEach((item: YTVideoResult) => collected.push(toOmniMusicTrack(item)));
       });
       if (collected.length > 0) {
         setBootstrapTracks(deduplicateOmniMusicTracks(collected));
+      } else {
+        const failed = [chartsResult, chillResult, vpopResult, globalPopResult].find(
+          (result) => result.status === 'rejected'
+        );
+        setMusicDataError(
+          failed?.status === 'rejected' ? getYouTubeErrorCode(failed.reason) : 'EMPTY_RESULTS'
+        );
       }
+    } catch (error) {
+      setMusicDataError(getYouTubeErrorCode(error));
     } finally {
       setBootstrapLoading(false);
     }
@@ -557,37 +568,21 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const currentTrack = queue[queueIndex] || null;
   const likedIdSet = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
 
-  // Helper: Fetch live YouTube Music search results with fallback to /api/media/youtube-search
+  // Helper: Search YouTube Music directly, then use YouTube video search as a fallback.
   const fetchYouTubeMusicQuery = useCallback(async (query: string): Promise<OmniMusicTrack[]> => {
     const clean = query.trim();
     if (!clean) return [];
     try {
-      const ytmRes = await fetch(
-        `/api/media/youtube-music-search?q=${encodeURIComponent(clean)}`
-      );
-      if (ytmRes.ok) {
-        const ytmJson = await ytmRes.json();
-        if (Array.isArray(ytmJson?.items) && ytmJson.items.length > 0) {
-          return deduplicateOmniMusicTracks(
-            ytmJson.items.map((item: YTVideoResult) => toOmniMusicTrack(item))
-          );
-        }
+      const musicTracks = await searchYouTubeMusic(clean);
+      if (musicTracks.length) {
+        return deduplicateOmniMusicTracks(musicTracks.map(toOmniMusicTrack));
       }
-    } catch {}
-
-    try {
-      const fbRes = await fetch(
-        `/api/media/youtube-search?q=${encodeURIComponent(`${clean} official audio`)}&limit=18`
-      );
-      if (fbRes.ok) {
-        const fbJson = await fbRes.json();
-        const arr = Array.isArray(fbJson?.results) ? fbJson.results : [];
-        return deduplicateOmniMusicTracks(
-          arr.map((item: YTVideoResult) => toOmniMusicTrack(item))
-        );
-      }
-    } catch {}
-    return [];
+    } catch {
+      const fallback = await searchYouTube(`${clean} official audio`, { type: 'video' });
+      return deduplicateOmniMusicTracks(fallback.items.map(toOmniMusicTrack));
+    }
+    const fallback = await searchYouTube(`${clean} official audio`, { type: 'video' });
+    return deduplicateOmniMusicTracks(fallback.items.map(toOmniMusicTrack));
   }, []);
 
   const handleSelectMood = useCallback(
@@ -599,9 +594,15 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       const mood = MOOD_FILTERS.find((m) => m.id === moodId);
       if (!mood?.query) return;
       setMoodLoading(true);
-      const tracks = await fetchYouTubeMusicQuery(mood.query);
-      setMoodTracks(tracks);
-      setMoodLoading(false);
+      setMusicDataError(null);
+      try {
+        const tracks = await fetchYouTubeMusicQuery(mood.query);
+        setMoodTracks(tracks);
+      } catch (error) {
+        setMusicDataError(getYouTubeErrorCode(error));
+      } finally {
+        setMoodLoading(false);
+      }
     },
     [fetchYouTubeMusicQuery]
   );
@@ -613,12 +614,20 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       setSearchQuerySubmitted(q);
       if (!q) {
         setSearchResults([]);
+        setSearchError(null);
         return;
       }
       setSearchLoading(true);
-      const tracks = await fetchYouTubeMusicQuery(q);
-      setSearchResults(tracks);
-      setSearchLoading(false);
+      setSearchError(null);
+      try {
+        const tracks = await fetchYouTubeMusicQuery(q);
+        setSearchResults(tracks);
+      } catch (error) {
+        setSearchResults([]);
+        setSearchError(getYouTubeErrorCode(error));
+      } finally {
+        setSearchLoading(false);
+      }
     },
     [fetchYouTubeMusicQuery]
   );
@@ -888,14 +897,10 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
 
       const nextItem = cleanList[(safeIdx + 1) % cleanList.length];
       if (nextItem && nextItem.id !== chosen.id) {
-        fetch('/api/media/yt-music-prewarm', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ videoId: nextItem.id, format: audioLab.audioFormat }),
-        }).catch(() => {});
+        prewarmTrack(nextItem.id);
       }
     },
-    [audioLab.audioFormat, currentTrack?.id, ensureAudioDspConnected, isPlaying, onPlaybackStarted]
+    [currentTrack?.id, ensureAudioDspConnected, isPlaying, onPlaybackStarted, prewarmTrack]
   );
 
   // Interactive Mochy "Gacha đây! — quay thôi!!" spin handler
@@ -956,35 +961,42 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     const audioEl = audioRef.current;
     if (!audioEl || !currentTrack?.id) return;
 
-    const effectiveFmt = streamFallbackMp3 ? 'mp3' : audioLab.audioFormat;
-    const srcUrl = `/api/media/yt-music-audio/${encodeURIComponent(
-      currentTrack.id
-    )}?format=${effectiveFmt}`;
-
-    const prevSrc = audioEl.getAttribute('data-track-src');
-    if (prevSrc !== srcUrl) {
-      // Preserve playback position smoothly if switching OPUS <-> MP3 on the same track
-      if (lastLoadedTrackIdRef.current === currentTrack.id && audioEl.currentTime > 1) {
-        pendingResumeTimeRef.current = audioEl.currentTime;
-      } else {
-        pendingResumeTimeRef.current = null;
+    let cancelled = false;
+    setPlaybackError(null);
+    setIsBuffering(true);
+    void getYouTubeAudioStreamUrl(currentTrack.id).then((srcUrl) => {
+      if (cancelled) return;
+      const prevSrc = audioEl.getAttribute('data-track-src');
+      if (prevSrc !== srcUrl) {
+        if (lastLoadedTrackIdRef.current === currentTrack.id && audioEl.currentTime > 1) {
+          pendingResumeTimeRef.current = audioEl.currentTime;
+        } else {
+          pendingResumeTimeRef.current = null;
+        }
+        lastLoadedTrackIdRef.current = currentTrack.id;
+        audioEl.setAttribute('data-track-src', srcUrl);
+        audioEl.src = srcUrl;
+        audioEl.load();
       }
-      lastLoadedTrackIdRef.current = currentTrack.id;
-      audioEl.setAttribute('data-track-src', srcUrl);
-      audioEl.src = srcUrl;
-      audioEl.load();
-    }
 
-    ensureAudioDspConnected();
-    if (audioCtxRef.current?.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
-    }
-
-    if (isPlaying) {
-      audioEl.play().catch(() => {
-        setIsBuffering(false);
-      });
-    }
+      ensureAudioDspConnected();
+      if (audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      if (isPlaying) {
+        audioEl.play().catch(() => {
+          setIsBuffering(false);
+        });
+      }
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setPlaybackError(`YouTube stream error (${getYouTubeErrorCode(error)}).`);
+      setIsBuffering(false);
+      setIsPlaying(false);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [currentTrack?.id, audioLab.audioFormat, streamFallbackMp3, isPlaying, ensureAudioDspConnected]);
 
   const handleTogglePlay = useCallback(() => {
@@ -1797,6 +1809,24 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
                   <div className="py-14 flex items-center justify-center gap-2 text-xs text-zinc-400">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>{isVi ? 'Đang tải danh sách YouTube Music...' : 'Loading tracks...'}</span>
+                  </div>
+                ) : musicDataError && quickPickTracks.length === 0 ? (
+                  <div
+                    role="alert"
+                    className="py-10 flex flex-col items-center justify-center gap-3 text-center text-sm text-rose-200"
+                  >
+                    <span>
+                      {isVi ? 'Không thể tải YouTube Music' : 'Could not load YouTube Music'}{' '}
+                      <span className="font-mono">({musicDataError})</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadDiscoveryBootstrap()}
+                      className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-white hover:bg-white/15"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      {isVi ? 'Thử lại' : 'Try again'}
+                    </button>
                   </div>
                 ) : (
                   <div
@@ -2632,6 +2662,24 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
               <div className="py-16 flex items-center justify-center gap-2.5 text-sm text-zinc-400">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{isVi ? 'Đang tìm trên YouTube Music...' : 'Searching YouTube Music...'}</span>
+              </div>
+            ) : searchError ? (
+              <div
+                role="alert"
+                className="py-12 flex flex-col items-center justify-center gap-3 text-center text-sm text-rose-200"
+              >
+                <span>
+                  {isVi ? 'Không thể tìm trên YouTube Music' : 'YouTube Music search failed'}{' '}
+                  <span className="font-mono">({searchError})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRunSearch(searchQuerySubmitted)}
+                  className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-white hover:bg-white/15"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  {isVi ? 'Thử lại' : 'Try again'}
+                </button>
               </div>
             ) : searchResults.length > 0 ? (
               <div className="space-y-3.5">
@@ -3494,6 +3542,18 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             </button>
 
             <div className="flex items-center gap-0.5 shrink-0">
+              {playbackError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaybackError(null);
+                    setIsPlaying(true);
+                  }}
+                  className="h-8 rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white hover:bg-white/15"
+                >
+                  {isVi ? 'Thử lại' : 'Try again'}
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="omni-music-mini-playpause"

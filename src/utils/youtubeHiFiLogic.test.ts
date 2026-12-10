@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractYouTubeVideoId,
-  buildQualityStreamUrl,
   clampSeekTime,
   formatPlayerTimecode,
   parseDurationTextToSeconds,
@@ -68,17 +67,6 @@ test('extractYouTubeVideoId extracts 11-char ID from watch, short, and raw ID st
   assert.equal(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?t=15'), 'dQw4w9WgXcQ');
   assert.equal(extractYouTubeVideoId('/watch?v=1M7JVSFTOus'), '1M7JVSFTOus');
   assert.equal(extractYouTubeVideoId('CHxps1Fznn0'), 'CHxps1Fznn0');
-});
-
-test('buildQualityStreamUrl builds resolution-aware stream proxy URL', () => {
-  assert.equal(
-    buildQualityStreamUrl('/api/media/yt-watch/CHxps1Fznn0?type=video', 'CHxps1Fznn0', '1080'),
-    '/api/media/yt-watch/CHxps1Fznn0?type=video&quality=1080'
-  );
-  assert.equal(
-    buildQualityStreamUrl('/api/media/yt-watch/CHxps1Fznn0?type=video&quality=720', 'CHxps1Fznn0', '360'),
-    '/api/media/yt-watch/CHxps1Fznn0?type=video&quality=360'
-  );
 });
 
 test('clampSeekTime clamps forward and backward seeks within [0, duration]', () => {

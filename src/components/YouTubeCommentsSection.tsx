@@ -37,6 +37,11 @@ import {
   shouldResetReplayCursor,
 } from '../utils/youtubeHiFiLogic';
 import { normalizeSafeId } from '../utils/youtubeAccountLogic';
+import {
+  getYouTubeComments,
+  getYouTubeErrorCode,
+  getYouTubeLiveChat,
+} from '../utils/youtubeClient';
 
 interface YouTubeCommentsSectionProps {
   lang: Lang;
@@ -200,7 +205,7 @@ export const YouTubeCommentsSection: React.FC<YouTubeCommentsSectionProps> = ({
     setLiveChatDraft('');
   }, [cleanVideoId]);
 
-  // Real-time YouTube Live Stream Chat & Live Chat Replay polling engine (/api/media/youtube-live-chat/:id)
+  // Real-time YouTube Live Stream Chat & Live Chat Replay polling via InnerTube.
   // NOTE: getPlaybackTimeSec is read via ref so parent re-renders NEVER tear down or wipe the live chat stream!
   useEffect(() => {
     if (!cleanVideoId || !supportsLiveChat || activeTab !== 'liveChat') return;
@@ -289,26 +294,11 @@ export const YouTubeCommentsSection: React.FC<YouTubeCommentsSectionProps> = ({
 
       inFlight = true;
       try {
-        const qs = new URLSearchParams({ mode: liveChatMode });
-        if (replayActive) {
-          qs.set('replay', '1');
-          if (curMs > 0) {
-            qs.set('offsetMs', String(curMs));
-          }
-        }
-        if (currentContinuation) {
-          qs.set('continuation', currentContinuation);
-        }
-        const res = await fetch(
-          `/api/media/youtube-live-chat/${encodeURIComponent(cleanVideoId)}?${qs.toString()}`
-        );
-        if (cancelled) return;
-        if (!res.ok) {
-          setLoadingLiveChat(false);
-          scheduleNext(5000);
-          return;
-        }
-        const data = await res.json();
+        const data = await getYouTubeLiveChat(cleanVideoId, {
+          continuation: currentContinuation,
+          replay: replayActive,
+          offsetMs: curMs,
+        });
         if (cancelled) return;
 
         setLoadingLiveChat(false);
@@ -349,9 +339,12 @@ export const YouTubeCommentsSection: React.FC<YouTubeCommentsSectionProps> = ({
         } else {
           setLiveChatConnected(false);
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
           setLoadingLiveChat(false);
+          showToast(
+            `${isVi ? 'Kết nối trò chuyện trực tiếp thất bại' : 'Live chat connection failed'} (${getYouTubeErrorCode(error)})`
+          );
           scheduleNext(5000);
         }
       } finally {
@@ -380,15 +373,14 @@ export const YouTubeCommentsSection: React.FC<YouTubeCommentsSectionProps> = ({
       if (pollTimer) clearTimeout(pollTimer);
       if (replayTickTimer) clearInterval(replayTickTimer);
     };
-  }, [cleanVideoId, supportsLiveChat, isReplayMode, activeTab, liveChatMode]);
+  }, [cleanVideoId, supportsLiveChat, isReplayMode, activeTab, liveChatMode, isVi, showToast]);
 
   // Fetch real YouTube comments
   useEffect(() => {
     if (!cleanVideoId) return;
     let cancelled = false;
     setLoadingYt(true);
-    fetch(`/api/media/youtube-comments/${encodeURIComponent(cleanVideoId)}?sort=${sortBy}`)
-      .then((r) => (r.ok ? r.json() : null))
+    getYouTubeComments(cleanVideoId, sortBy)
       .then((data) => {
         if (cancelled || !data) return;
         if (Array.isArray(data.comments)) {
@@ -398,14 +390,20 @@ export const YouTubeCommentsSection: React.FC<YouTubeCommentsSectionProps> = ({
           setYtCountText(String(data.commentCountText));
         }
       })
-      .catch(() => {})
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          showToast(
+            `${isVi ? 'Không thể tải bình luận YouTube' : 'Could not load YouTube comments'} (${getYouTubeErrorCode(error)})`
+          );
+        }
+      })
       .finally(() => {
         if (!cancelled) setLoadingYt(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [cleanVideoId, sortBy]);
+  }, [cleanVideoId, sortBy, isVi, showToast]);
 
   // Real-time Firestore subscription for both video comments & live stream chat (same hardened videoComments rules)
   useEffect(() => {

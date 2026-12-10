@@ -83,6 +83,15 @@ import {
   handleYouTubeThumbError,
 } from '../utils/youtubeHiFiLogic';
 import {
+  getYouTubeErrorCode,
+  getYouTubeComments,
+  getYouTubeLiveChat,
+  getYouTubeMusicCharts,
+  getYouTubeSuggestions,
+  getYouTubeVideoContext,
+  searchYouTube,
+} from '../utils/youtubeClient';
+import {
   buildVietnameseDubCategoryQueries,
   detectVietnameseDubInfo,
   rankVietnameseDubVideos,
@@ -590,6 +599,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
     Array<{ preset: MusicAlbum2026Preset; items: YTVideoResult[] }>
   >([]);
   const [musicMixesLoading, setMusicMixesLoading] = useState(false);
+  const [musicLoadError, setMusicLoadError] = useState<string | null>(null);
 
   // User Saved Music Playlists (persisted locally per device)
   const [savedMusicPlaylists, setSavedMusicPlaylists] = useState<SavedMusicPlaylist[]>(() =>
@@ -774,8 +784,10 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
 
   // Dedicated Home Feed State vs Search Results State (Never Overwrite Each Other!)
   const [homeLoading, setHomeLoading] = useState(false);
+  const [homeLoadError, setHomeLoadError] = useState<string | null>(null);
   const [homeVideos, setHomeVideos] = useState<YTVideoResult[]>([]);
   const [localSearching, setLocalSearching] = useState(false);
+  const [searchLoadError, setSearchLoadError] = useState<string | null>(null);
   const [channelResults, setChannelResults] = useState<YTChannelResult[]>([]);
   const [videoResults, setVideoResults] = useState<YTVideoResult[]>([]);
   const [activeSearchHeading, setActiveSearchHeading] = useState<string>('');
@@ -1267,26 +1279,21 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       setHighlightedIdx(-1);
       return;
     }
-    const controller = new AbortController();
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/media/youtube-suggest?q=${encodeURIComponent(q)}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.suggestions)) {
-          setSuggestions(data.suggestions);
-          setHighlightedIdx(-1);
-        }
+        const suggestions = await getYouTubeSuggestions(q);
+        if (cancelled) return;
+        setSuggestions(suggestions);
+        setHighlightedIdx(-1);
       } catch {
-        // Ignore abort
+        if (!cancelled) setSuggestions([]);
       }
     }, 140);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
-      controller.abort();
     };
   }, [ytQuery]);
 
@@ -1312,13 +1319,9 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   useEffect(() => {
     if (!activeVideoId) return;
     let cancelled = false;
-    const controller = new AbortController();
 
     // 1. Fetch YouTube /next contextual related videos + live badge + likes + comments count
-    fetch(`/api/media/youtube-next/${encodeURIComponent(activeVideoId)}`, {
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    getYouTubeVideoContext(activeVideoId)
       .then((data) => {
         if (cancelled || !data) return;
         if (Array.isArray(data.relatedVideos) && data.relatedVideos.length > 0) {
@@ -1369,29 +1372,6 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       })
       .catch(() => {});
 
-    // 2. Fallback stats endpoint if likes are not yet cached
-    if (!(liveStatsByVideoId[activeVideoId]?.likes > 0)) {
-      fetch(`/api/media/youtube-stats/${encodeURIComponent(activeVideoId)}`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled || !data) return;
-          const likes = Number(data.likes) || 0;
-          const views = Number(data.views) || 0;
-          if (likes > 0 || views > 0) {
-            setLiveStatsByVideoId((prev) => ({
-              ...prev,
-              [activeVideoId]: {
-                likes: likes || prev[activeVideoId]?.likes || 0,
-                views: views || prev[activeVideoId]?.views || 0,
-              },
-            }));
-          }
-        })
-        .catch(() => {});
-    }
-
     // 3. Pre-fetch real top comments for the Mobile Frosted Glass Comments Teaser Card
     let localTopComments: YTRealComment[] = [];
     try {
@@ -1410,10 +1390,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
         }));
       }
     }
-    fetch(`/api/media/youtube-comments/${encodeURIComponent(activeVideoId)}?sort=top`, {
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    getYouTubeComments(activeVideoId, 'top')
       .then((data) => {
         if (cancelled || !data) return;
         const ytList: YTRealComment[] = Array.isArray(data.comments) ? data.comments : [];
@@ -1434,10 +1411,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       .catch(() => {});
 
     // 4. Probe YouTube Live Chat / Live Chat Replay availability so past livestreams & active lives expose the authentic 2-dot teaser
-    fetch(`/api/media/youtube-live-chat/${encodeURIComponent(activeVideoId)}?probe=1`, {
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
+    getYouTubeLiveChat(activeVideoId)
       .then((data) => {
         if (cancelled || !data) return;
         setLiveChatReplayByVideoId((prev) => ({
@@ -1445,16 +1419,9 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           [activeVideoId]: {
             available: Boolean(data.available),
             isReplay: Boolean(data.isReplay),
-            sampleText:
-              typeof data.sampleMessage?.text === 'string' ? data.sampleMessage.text : undefined,
-            sampleAuthor:
-              typeof data.sampleMessage?.author === 'string'
-                ? data.sampleMessage.author
-                : undefined,
-            sampleAvatar:
-              typeof data.sampleMessage?.authorAvatar === 'string'
-                ? data.sampleMessage.authorAvatar
-                : undefined,
+            sampleText: data.messages[0]?.text,
+            sampleAuthor: data.messages[0]?.author,
+            sampleAvatar: data.messages[0]?.authorAvatar,
           },
         }));
       })
@@ -1462,7 +1429,6 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
 
     return () => {
       cancelled = true;
-      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVideoId]);
@@ -1490,6 +1456,8 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       const cacheKey = `${q.toLowerCase()}::${filterKey}`;
       const cached = clientSearchCacheRef.current.get(cacheKey);
       if (cached) {
+        setHomeLoadError(null);
+        setSearchLoadError(null);
         if (isHomeFeed) {
           setHomeVideos(cached.videos);
         } else {
@@ -1500,20 +1468,16 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       }
 
       if (isHomeFeed) setHomeLoading(true);
-      else setLocalSearching(true);
+      else {
+        setLocalSearching(true);
+        setSearchLoadError(null);
+      }
+      if (isHomeFeed) setHomeLoadError(null);
 
       try {
-        const qs = new URLSearchParams({
-          q,
-          uploadDate: filtersToUse.uploadDate,
-          type: filtersToUse.type,
-          duration: filtersToUse.duration,
-          sortBy: filtersToUse.sortBy,
-        });
-        const res = await fetch(`/api/media/youtube-search?${qs.toString()}`);
-        const data = await res.json();
-        const nextChannels = Array.isArray(data.channels) ? data.channels : [];
-        const nextVideos = Array.isArray(data.items) ? data.items : [];
+        const data = await searchYouTube(q, filtersToUse);
+        const nextChannels = data.channels;
+        const nextVideos = data.items;
         if (isHomeFeed) {
           setHomeVideos(nextVideos);
         } else {
@@ -1526,8 +1490,11 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
             videos: nextVideos,
           });
         }
-      } catch {
-        showToast(isVi ? 'Không thể kết nối máy chủ tìm kiếm YouTube' : 'YouTube search failed');
+      } catch (error) {
+        const code = getYouTubeErrorCode(error);
+        if (isHomeFeed) setHomeLoadError(code);
+        else setSearchLoadError(code);
+        showToast(`${isVi ? 'Tìm kiếm YouTube thất bại' : 'YouTube search failed'} (${code})`);
       } finally {
         if (isHomeFeed) setHomeLoading(false);
         else setLocalSearching(false);
@@ -1542,6 +1509,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       const fetchSeq = ++homeFetchSeqRef.current;
       const forceFresh = Boolean(options?.forceFresh);
       setHomeLoading(true);
+      setHomeLoadError(null);
       lastBrowseViewRef.current = 'home';
       const seed = seedOverride ?? homeFeedSeedRef.current;
       const cfg = selectFreshHomeFeedConfig(seed);
@@ -1555,17 +1523,18 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
 
       try {
         const fetchBatch = async (q: string, uploadDate: string, type = 'video') => {
-          const qs = new URLSearchParams({
-            q,
-            uploadDate,
-            type,
-            duration: 'any',
-            sortBy: 'relevance',
-          });
-          const res = await fetch(`/api/media/youtube-search?${qs.toString()}`);
-          if (!res.ok) return [] as YTVideoResult[];
-          const data = await res.json();
-          return Array.isArray(data.items) ? (data.items as YTVideoResult[]) : [];
+          try {
+            const data = await searchYouTube(q, {
+              uploadDate: uploadDate as YTSearchFilters['uploadDate'],
+              type: type as YTSearchFilters['type'],
+              duration: 'any',
+              sortBy: 'relevance',
+            });
+            return data.items;
+          } catch (error) {
+            setHomeLoadError(getYouTubeErrorCode(error));
+            throw error;
+          }
         };
 
         // Ensure cold-start users (empty profile) still get rich rotating regional buckets
@@ -1644,9 +1613,13 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           allHomeVideosCacheRef.current = fallback;
           setHomeVideos(fallback);
         }
-      } catch {
+      } catch (error) {
         if (fetchSeq === homeFetchSeqRef.current) {
-          showToast(isVi ? 'Không thể tải danh sách video mới' : 'Could not load fresh videos');
+          const code = getYouTubeErrorCode(error);
+          setHomeLoadError(code);
+          showToast(
+            `${isVi ? 'Không thể tải danh sách video mới' : 'Could not load fresh videos'} (${code})`
+          );
         }
       } finally {
         if (fetchSeq === homeFetchSeqRef.current) {
@@ -1661,8 +1634,13 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
   const loadLiveStreamsFeed = useCallback(
     async (targetView: 'home' | 'explore' = 'home') => {
       const isHomeFeed = targetView === 'home';
-      if (isHomeFeed) setHomeLoading(true);
-      else setLocalSearching(true);
+      if (isHomeFeed) {
+        setHomeLoading(true);
+        setHomeLoadError(null);
+      } else {
+        setLocalSearching(true);
+        setSearchLoadError(null);
+      }
       setActiveView(targetView);
 
       try {
@@ -1672,17 +1650,13 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
         ];
         const batches = await Promise.all(
           queries.map(async (q) => {
-            const qs = new URLSearchParams({
-              q,
+            const data = await searchYouTube(q, {
               uploadDate: 'any',
               type: 'live',
               duration: 'any',
               sortBy: 'relevance',
             });
-            const res = await fetch(`/api/media/youtube-search?${qs.toString()}`);
-            if (!res.ok) return [] as YTVideoResult[];
-            const data = await res.json();
-            return Array.isArray(data.items) ? (data.items as YTVideoResult[]) : [];
+            return data.items;
           })
         );
         const flat = [...batches[0], ...batches[1]];
@@ -1702,8 +1676,13 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           setChannelResults([]);
           setVideoResults(ordered);
         }
-      } catch {
-        showToast(isVi ? 'Không thể tải danh sách kênh trực tiếp' : 'Failed to load live streams');
+      } catch (error) {
+        const code = getYouTubeErrorCode(error);
+        if (isHomeFeed) setHomeLoadError(code);
+        else setSearchLoadError(code);
+        showToast(
+          `${isVi ? 'Không thể tải danh sách kênh trực tiếp' : 'Failed to load live streams'} (${code})`
+        );
       } finally {
         if (isHomeFeed) setHomeLoading(false);
         else setLocalSearching(false);
@@ -1735,17 +1714,13 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
         const buckets = buildVietnameseDubCategoryQueries(seed, target === 'shelf' ? 3 : 4);
         const batches = await Promise.all(
           buckets.map(async (b) => {
-            const qs = new URLSearchParams({
-              q: b.query,
+            const data = await searchYouTube(b.query, {
               uploadDate: b.uploadDate,
               type: 'video',
               duration: 'any',
               sortBy: b.sortBy,
             });
-            const res = await fetch(`/api/media/youtube-search?${qs.toString()}`);
-            if (!res.ok) return [] as YTVideoResult[];
-            const data = await res.json();
-            return Array.isArray(data.items) ? (data.items as YTVideoResult[]) : [];
+            return data.items;
           })
         );
 
@@ -1771,12 +1746,15 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
             setVideoResults(ranked);
           }
         }
-      } catch {
+      } catch (error) {
         if (target !== 'shelf') {
+          const code = getYouTubeErrorCode(error);
+          if (target === 'home') setHomeLoadError(code);
+          else setSearchLoadError(code);
           showToast(
-            isVi
+            `${isVi
               ? 'Không thể tải danh sách video quốc tế thuyết minh'
-              : 'Failed to load Vietnamese-dubbed international videos'
+              : 'Failed to load Vietnamese-dubbed international videos'} (${code})`
           );
         }
       } finally {
@@ -1792,17 +1770,20 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
 
   const loadShortsFeed = useCallback(async (seed: number, topicQuery = '') => {
     setShortsLoading(true);
+    setHomeLoadError(null);
     try {
-      const qs = new URLSearchParams({ seed: String(seed) });
-      if (topicQuery.trim()) qs.set('q', topicQuery.trim());
-      const res = await fetch(`/api/media/youtube-shorts?${qs.toString()}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        setHomeShorts(data.items as YTVideoResult[]);
-      }
-    } catch {
-      // Non-fatal: keep existing shorts if available
+      const shortQueries = ['trending', 'funny', 'music', 'gaming'];
+      const query =
+        topicQuery.trim() ||
+        `${shortQueries[Math.abs(Math.floor(seed)) % shortQueries.length]} YouTube Shorts`;
+      const data = await searchYouTube(`${query} #shorts`, { type: 'video' });
+      const shorts = data.items
+        .filter((item) => item.duration === 0 || item.duration <= 60)
+        .map((item) => ({ ...item, isShort: true }));
+      if (shorts.length > 0) setHomeShorts(shorts);
+      else setHomeLoadError('EMPTY_RESULTS');
+    } catch (error) {
+      setHomeLoadError(getYouTubeErrorCode(error));
     } finally {
       setShortsLoading(false);
     }
@@ -1825,6 +1806,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
         typeof offsetOverride === 'number' ? offsetOverride : musicRefreshOffset;
       setMusicDateKey(targetDateKey);
       setMusicMixesLoading(true);
+      setMusicLoadError(null);
 
       try {
         const trendingPresets = selectDailyTrendingPresets(targetDateKey, targetOffset, 4);
@@ -1837,45 +1819,32 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
           sortBy: string = 'relevance'
         ): Promise<YTVideoResult[]> => {
           try {
-            const qs = new URLSearchParams({
-              q: query,
-              uploadDate,
+            const data = await searchYouTube(query, {
+              uploadDate: uploadDate as YTSearchFilters['uploadDate'],
               type: 'video',
               duration: 'any',
-              sortBy,
+              sortBy: sortBy as YTSearchFilters['sortBy'],
             });
-            const res = await fetch(`/api/media/youtube-search?${qs.toString()}`);
-            if (!res.ok) return [];
-            const data = await res.json();
-            const items = Array.isArray(data.items) ? (data.items as YTVideoResult[]) : [];
-            if (items.length >= 4 || uploadDate === 'any') return items;
-            // Relax uploadDate window automatically if strict week/month returned sparse results
-            const fallbackQs = new URLSearchParams({
-              q: query,
+            if (data.items.length >= 4 || uploadDate === 'any') return data.items;
+            const fallback = await searchYouTube(query, {
               uploadDate: 'any',
               type: 'video',
               duration: 'any',
               sortBy: 'relevance',
             });
-            const res2 = await fetch(`/api/media/youtube-search?${fallbackQs.toString()}`);
-            if (!res2.ok) return items;
-            const data2 = await res2.json();
-            const extra = Array.isArray(data2.items) ? (data2.items as YTVideoResult[]) : [];
-            return [...items, ...extra];
-          } catch {
+            return [...data.items, ...fallback.items];
+          } catch (error) {
+            setMusicLoadError(getYouTubeErrorCode(error));
             return [];
           }
         };
 
         // Fetch live YouTube Music Charts + Daily New Releases + Trending Playlists + 2026 Albums in parallel
         const [chartsPayload, trendingFetched, dailyFetched, albumsFetched] = await Promise.all([
-          fetch(
-            `/api/media/youtube-music-charts?date=${encodeURIComponent(targetDateKey)}${
-              targetOffset > 0 ? '&refresh=1' : ''
-            }`
-          )
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null),
+          getYouTubeMusicCharts().catch((error: unknown) => {
+            setMusicLoadError(getYouTubeErrorCode(error));
+            return null;
+          }),
           Promise.all(
             trendingPresets.map(async (preset) => ({
               preset,
@@ -1954,6 +1923,17 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
         if (albumsFetched.some((b) => b.items.length > 0)) {
           setAlbum2026Buckets(albumsFetched);
         }
+        if (
+          !liveTrending.length &&
+          !liveNewReleases.length &&
+          !mergedTrending.some((bucket) => bucket.items.length) &&
+          !mergedDaily.some((bucket) => bucket.items.length) &&
+          !albumsFetched.some((bucket) => bucket.items.length)
+        ) {
+          setMusicLoadError((current) => current || 'EMPTY_RESULTS');
+        }
+      } catch (error) {
+        setMusicLoadError(getYouTubeErrorCode(error));
       } finally {
         setMusicMixesLoading(false);
       }
@@ -2282,21 +2262,15 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
     const chKey = normalizeChannelKey(author);
     if (!chKey || (channelUploadsByKey[chKey]?.length || 0) >= 4) return;
     let cancelled = false;
-    const controller = new AbortController();
-    fetch(
-      `/api/media/youtube-search?${new URLSearchParams({
-        q: author,
-        type: 'video',
-        uploadDate: 'any',
-        duration: 'any',
-        sortBy: 'relevance',
-      }).toString()}`,
-      { signal: controller.signal }
-    )
-      .then((r) => (r.ok ? r.json() : null))
+    void searchYouTube(author, {
+      type: 'video',
+      uploadDate: 'any',
+      duration: 'any',
+      sortBy: 'relevance',
+    })
       .then((data) => {
-        if (cancelled || !data || !Array.isArray(data.items)) return;
-        const items = (data.items as YTVideoResult[]).slice(0, 14);
+        if (cancelled) return;
+        const items = data.items.slice(0, 14);
         if (items.length > 0) {
           setChannelUploadsByKey((prev) => ({ ...prev, [chKey]: items }));
         }
@@ -2304,7 +2278,6 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
       .catch(() => {});
     return () => {
       cancelled = true;
-      controller.abort();
     };
   }, [activeView, media?.author, channelUploadsByKey]);
 
@@ -4778,6 +4751,10 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
                   sidebarExpanded={sidebarExpanded}
                   videos={homeVideos.filter((v) => !isVideoHiddenByFeedback(interestProfile, v))}
                   loading={homeLoading}
+                  loadError={homeLoadError}
+                  onRetryLoad={() => void loadFreshHomeFeed(undefined, { forceFresh: true })}
+                  musicLoadError={musicLoadError}
+                  onRetryMusicLoad={() => void handleRefreshDailyMusic()}
                   shorts={activeCategory === 'all' ? homeShorts : []}
                   musicMixes={
                     activeCategory === 'all' || activeCategory === 'music' ? homeMusicMixes : []
@@ -5406,6 +5383,10 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
                     sidebarExpanded={sidebarExpanded}
                     videos={videoResults}
                     loading={localSearching}
+                    loadError={searchLoadError}
+                    onRetryLoad={() =>
+                      void executeFullYouTubeSearch(activeSearchHeading, searchFilters, 'explore')
+                    }
                     getWatchedProgress={account.getWatchedProgress}
                     isVideoLiked={account.isVideoLiked}
                     isVideoInWatchLater={account.isVideoInWatchLater}

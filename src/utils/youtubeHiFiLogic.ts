@@ -212,24 +212,6 @@ export function extractYouTubeVideoId(rawUrlOrPath: string): string {
   return m ? m[1] : '';
 }
 
-export function buildQualityStreamUrl(
-  baseStreamUrl: string | undefined,
-  videoId: string | undefined,
-  quality: YTResolutionQuality
-): string {
-  const cleanId = extractYouTubeVideoId(videoId || '');
-  const safeQ = quality === 'auto' ? '720' : quality;
-  if (cleanId) {
-    return `/api/media/yt-watch/${cleanId}?type=video&quality=${safeQ}`;
-  }
-  if (!baseStreamUrl) return '';
-  const hasQuery = baseStreamUrl.includes('?');
-  if (baseStreamUrl.includes('quality=')) {
-    return baseStreamUrl.replace(/quality=\d+/, `quality=${safeQ}`);
-  }
-  return `${baseStreamUrl}${hasQuery ? '&' : '?'}quality=${safeQ}`;
-}
-
 export function clampSeekTime(currentSec: number, deltaSec: number, durationSec: number): number {
   const safeCurrent = Number.isFinite(currentSec) && currentSec >= 0 ? currentSec : 0;
   const safeMax = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;

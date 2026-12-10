@@ -30,6 +30,7 @@ import {
   OperationType,
 } from '../firebase';
 import { parseYouTubeSubscriptionsCsv } from '../utils/youtubeTakeoutParser';
+import { getYouTubeChannel, searchYouTube } from '../utils/youtubeClient';
 import {
   BLUEPRINT_LIMITS,
   buildHistoryCreatePayload,
@@ -766,49 +767,30 @@ export function useYouTubeAccountSync(isVi: boolean, showToast: (msg: string, ms
       setYoutubeSyncBusy(true);
       setYoutubeSyncError(null);
       try {
-        const params = new URLSearchParams({ tab: 'home' });
         const urlHandleMatch = cleaned.match(/youtube\.com\/(@[a-zA-Z0-9._-]+)/i);
         const urlChannelIdMatch = cleaned.match(/youtube\.com\/channel\/(UC[a-zA-Z0-9_-]+)/i);
-
-        let isPlainNameQuery = false;
+        let channelTarget: { id?: string; handle?: string; name?: string; avatar?: string };
         if (urlChannelIdMatch) {
-          params.set('id', urlChannelIdMatch[1]);
+          channelTarget = { id: urlChannelIdMatch[1], name: cleaned };
         } else if (urlHandleMatch) {
-          params.set('handle', urlHandleMatch[1]);
+          channelTarget = { handle: urlHandleMatch[1], name: cleaned };
         } else if (cleaned.startsWith('UC') && cleaned.length >= 20) {
-          params.set('id', cleaned);
+          channelTarget = { id: cleaned, name: cleaned };
         } else if (cleaned.startsWith('@')) {
-          params.set('handle', cleaned);
+          channelTarget = { handle: cleaned, name: cleaned };
         } else {
-          isPlainNameQuery = true;
-          params.set('handle', `@${cleaned.replace(/\s+/g, '')}`);
-          params.set('q', cleaned);
+          const search = await searchYouTube(cleaned, { type: 'channel' });
+          const topChannel = search.channels.find((channel) => channel.id.startsWith('UC'));
+          if (!topChannel) throw new Error('CHANNEL_NOT_FOUND');
+          channelTarget = {
+            id: topChannel.id,
+            handle: topChannel.handle,
+            name: topChannel.name,
+            avatar: topChannel.avatar,
+          };
         }
 
-        let res = await fetch(`/api/media/youtube-channel?${params.toString()}`);
-        let data = res.ok ? await res.json().catch(() => null) : null;
-
-        // If user entered a plain channel name (e.g. "Chú Ba Duy" or "MixiGaming") and direct handle failed,
-        // automatically resolve the channel via live YouTube channel search!
-        if ((!res.ok || !data?.channel?.name) && isPlainNameQuery) {
-          const searchQs = new URLSearchParams({
-            q: cleaned,
-            type: 'channel',
-            uploadDate: 'any',
-            duration: 'any',
-            sortBy: 'relevance',
-          });
-          const searchRes = await fetch(`/api/media/youtube-search?${searchQs.toString()}`);
-          const searchJson = searchRes.ok ? await searchRes.json().catch(() => null) : null;
-          const topCh = Array.isArray(searchJson?.channels) ? searchJson.channels[0] : null;
-          if (topCh && (topCh.id || topCh.handle)) {
-            const retryParams = new URLSearchParams({ tab: 'home' });
-            if (topCh.id) retryParams.set('id', String(topCh.id));
-            if (topCh.handle) retryParams.set('handle', String(topCh.handle));
-            res = await fetch(`/api/media/youtube-channel?${retryParams.toString()}`);
-            data = res.ok ? await res.json().catch(() => null) : null;
-          }
-        }
+        let data = await getYouTubeChannel(channelTarget, 'home');
 
         const ch = data?.channel;
         if (!ch?.name) {
@@ -843,26 +825,20 @@ export function useYouTubeAccountSync(isVi: boolean, showToast: (msg: string, ms
           : [];
 
         if (ch.id) {
-          const plTab = Array.isArray(data.tabs)
-            ? data.tabs.find((t: any) => t.key === 'playlists')
-            : null;
-          const plQs = new URLSearchParams({ id: ch.id, tab: 'playlists' });
-          if (plTab?.params) plQs.set('params', plTab.params);
-          if (ch.handle) plQs.set('handle', ch.handle);
-          const plRes = await fetch(`/api/media/youtube-channel?${plQs.toString()}`).catch(
-            () => null
-          );
-          if (plRes && plRes.ok) {
-            const plJson = await plRes.json().catch(() => null);
-            if (Array.isArray(plJson?.playlists) && plJson.playlists.length > 0) {
-              playlists = plJson.playlists.map((pl: any) => ({
-                id: String(pl.id || ''),
-                title: String(pl.title || 'Playlist'),
-                thumbnail: String(pl.thumbnail || ''),
-                videoCount: Number(pl.videoCount || 0),
-                privacy: 'public',
-              }));
-            }
+          const plTab = data.tabs?.find((t: any) => t.key === 'playlists');
+          const playlistData = await getYouTubeChannel(
+            channelTarget,
+            'playlists',
+            plTab?.params
+          ).catch(() => null);
+          if (Array.isArray(playlistData?.playlists) && playlistData.playlists.length > 0) {
+            playlists = playlistData.playlists.map((pl: any) => ({
+              id: String(pl.id || ''),
+              title: String(pl.title || 'Playlist'),
+              thumbnail: String(pl.thumbnail || ''),
+              videoCount: Number(pl.videoCount || 0),
+              privacy: 'public',
+            }));
           }
         }
 

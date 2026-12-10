@@ -43,6 +43,11 @@ import {
   buildCustomMediaFilename,
   FilenameTemplateMode,
 } from '../utils/logic';
+import {
+  getYouTubeAudioStreamUrl,
+  getYouTubeErrorCode,
+  searchYouTube,
+} from '../utils/youtubeClient';
 import { YouTubeHiFiWatchTab } from './YouTubeHiFiWatchTab';
 
 export type AudioDspPreset =
@@ -650,45 +655,25 @@ async function resolveYouTubeClientSide(
   rawUrl: string,
   ytId: string
 ): Promise<ResolvedMediaData | null> {
-  try {
-    const [noembedRes, pipedSearchRes] = await Promise.allSettled([
-      fetch(
-        `https://noembed.com/embed?url=${encodeURIComponent(
-          `https://www.youtube.com/watch?v=${ytId}`
-        )}`
-      ).then((r) => (r.ok ? r.json() : null)),
-      fetch(`https://api.piped.private.coffee/search?q=${encodeURIComponent(ytId)}&filter=all`).then(
-        (r) => (r.ok ? r.json() : null)
-      ),
-    ]);
-    const ne = noembedRes.status === 'fulfilled' ? noembedRes.value : null;
-    const ps = pipedSearchRes.status === 'fulfilled' ? pipedSearchRes.value : null;
-    const hit = Array.isArray(ps?.items)
-      ? ps.items.find((x: any) => x.url && String(x.url).includes(ytId))
-      : null;
+  const search = await searchYouTube(ytId, { type: 'video' });
+  const hit = search.items.find((item) => item.id === ytId);
+  if (!hit?.title) return null;
 
-    if (!ne?.title && !hit?.title) return null;
-    const finalTitle = ne?.title || hit?.title || `YouTube (${ytId})`;
-
-    const cleanUrl = extractCleanClientUrl(rawUrl);
-    return {
-      platform: 'youtube',
-      id: ytId,
-      sourceUrl: cleanUrl,
-      title: finalTitle,
-      author: ne?.author_name || hit?.uploaderName || 'YouTube Studio',
-      duration: Number(hit?.duration || inferClientDurationFromTitle(finalTitle, 240)),
-      thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
-      maxResThumbnail: `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`,
-      directStreamUrl: `/api/media/yt-watch/${ytId}?type=video`,
-      previewAudioUrl: `/api/media/yt-watch/${ytId}?type=audio`,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?playsinline=1&rel=0&modestbranding=1`,
-      stats: hit?.views ? { views: Number(hit.views) } : undefined,
-      formats: buildGuaranteedFormats('youtube', ytId, cleanUrl),
-    };
-  } catch {
-    return null;
-  }
+  const cleanUrl = extractCleanClientUrl(rawUrl);
+  return {
+    platform: 'youtube',
+    id: ytId,
+    sourceUrl: cleanUrl,
+    title: hit.title,
+    author: hit.author || 'YouTube Studio',
+    duration: Number(hit.duration || 240),
+    thumbnail: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+    maxResThumbnail: `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`,
+    previewAudioUrl: await getYouTubeAudioStreamUrl(ytId).catch(() => undefined),
+    embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?playsinline=1&rel=0&modestbranding=1`,
+    stats: hit.views ? { views: Number(hit.views) } : undefined,
+    formats: buildGuaranteedFormats('youtube', ytId, cleanUrl),
+  };
 }
 
 function buildGuaranteedFormats(
@@ -823,10 +808,6 @@ function buildInstantMediaState(rawUrl: string): ResolvedMediaData {
     maxResThumbnail:
       platform === 'youtube'
         ? `https://i.ytimg.com/vi/${safeId}/maxresdefault.jpg`
-        : undefined,
-    directStreamUrl:
-      platform === 'youtube'
-        ? `/api/media/yt-watch/${safeId}?type=video`
         : undefined,
     embedUrl:
       platform === 'youtube'
@@ -1084,6 +1065,36 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
         : instantFallback
     );
 
+    if (instantFallback.platform === 'youtube') {
+      try {
+        const clientResolved = await resolveYouTubeClientSide(trimmed, instantFallback.id);
+        if (lastResolvedUrlRef.current !== trimmed) return;
+        if (clientResolved) {
+          setMedia({
+            ...clientResolved,
+            sourceUrl: trimmed,
+            formats: buildGuaranteedFormats(
+              clientResolved.platform,
+              clientResolved.id,
+              trimmed,
+              clientResolved.formats
+            ),
+          });
+        } else {
+          setMedia(instantFallback);
+          setError('YouTube data unavailable (EMPTY_RESULTS).');
+        }
+        setPlayerMode('embed');
+      } catch (error) {
+        if (lastResolvedUrlRef.current !== trimmed) return;
+        setMedia(instantFallback);
+        setError(`YouTube data unavailable (${getYouTubeErrorCode(error)}).`);
+      } finally {
+        if (lastResolvedUrlRef.current === trimmed) setLoading(false);
+      }
+      return;
+    }
+
     try {
       const res = await fetch(
         `/api/media/resolve?url=${encodeURIComponent(trimmed)}&_t=${Date.now()}`,
@@ -1121,10 +1132,7 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
     } catch {
       if (lastResolvedUrlRef.current !== trimmed) return;
       // Fallback: Client-Side Direct Resolution (works even when packaged as a standalone web link!)
-      const clientResolved =
-        instantFallback.platform === 'tiktok'
-          ? await resolveTikTokClientSide(trimmed)
-          : await resolveYouTubeClientSide(trimmed, instantFallback.id);
+      const clientResolved = await resolveTikTokClientSide(trimmed);
 
       if (lastResolvedUrlRef.current !== trimmed) return;
       if (clientResolved) {
@@ -2338,7 +2346,6 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
                             duration: item.duration || 240,
                             thumbnail: item.cover || `https://i.ytimg.com/vi/${safeYtId}/hqdefault.jpg`,
                             maxResThumbnail: `https://i.ytimg.com/vi/${safeYtId}/maxresdefault.jpg`,
-                            directStreamUrl: `/api/media/yt-watch/${safeYtId}?type=video`,
                             embedUrl: `https://www.youtube-nocookie.com/embed/${safeYtId}?playsinline=1&rel=0&modestbranding=1`,
                             stats: { views: item.views || 0 },
                             formats: buildGuaranteedFormats('youtube', safeYtId, item.url),
@@ -2487,7 +2494,6 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
                   preloadedItem.cover ||
                   `https://i.ytimg.com/vi/${safeYtId}/hqdefault.jpg`,
                 maxResThumbnail: `https://i.ytimg.com/vi/${safeYtId}/maxresdefault.jpg`,
-                directStreamUrl: `/api/media/yt-watch/${safeYtId}?type=video`,
                 embedUrl: `https://www.youtube-nocookie.com/embed/${safeYtId}?playsinline=1&rel=0&modestbranding=1`,
                 stats: {
                   views: preloadedItem.views || 0,
@@ -2583,7 +2589,9 @@ export const YouTubeTikTokDownloaderTool: React.FC<ToolProps> = ({
 
               {/* Zero-Lag Video Player */}
               <div className="rounded-xl overflow-hidden bg-black border border-zinc-200 dark:border-zinc-800 aspect-video flex items-center justify-center relative">
-                {media.platform === 'youtube' && playerMode === 'embed' && media.embedUrl ? (
+                {media.platform === 'youtube' &&
+                media.embedUrl &&
+                (playerMode === 'embed' || !media.directStreamUrl) ? (
                   <iframe
                     key={media.embedUrl}
                     src={media.embedUrl}

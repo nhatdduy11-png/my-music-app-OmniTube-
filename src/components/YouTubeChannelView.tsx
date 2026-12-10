@@ -37,6 +37,12 @@ import {
   YTVideoResult,
 } from '../utils/youtubeHiFiLogic';
 import {
+  getYouTubeChannel,
+  getYouTubeErrorCode,
+  getYouTubePlaylist,
+  searchYouTube,
+} from '../utils/youtubeClient';
+import {
   buildChannelRelatedQuery,
   selectSmartChannelRelatedVideos,
 } from '../utils/youtubeRecommendationEngine';
@@ -140,14 +146,7 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
     setPlaylistVideos([]);
     setLoadingInitial(true);
 
-    const params = new URLSearchParams({ tab: 'home' });
-    if (target.id && target.id.startsWith('UC')) params.set('id', target.id);
-    if (target.handle) params.set('handle', target.handle);
-    if (target.name) params.set('q', target.name);
-    if (target.avatar) params.set('avatar', target.avatar);
-
-    fetch(`/api/media/youtube-channel?${params.toString()}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+    getYouTubeChannel(target, 'home')
       .then((data: YTChannelBrowseResult) => {
         if (cancelled) return;
         setChannelData(data);
@@ -176,20 +175,15 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
         if (chanName) {
           setLoadingSmartRelated(true);
           const relQuery = buildChannelRelatedQuery(chanName, sampleTitles);
-          const relQs = new URLSearchParams({
-            q: relQuery,
+          searchYouTube(relQuery, {
             uploadDate: 'any',
             type: 'video',
             duration: 'any',
             sortBy: 'relevance',
-          });
-          fetch(`/api/media/youtube-search?${relQs.toString()}`)
-            .then((r) => (r.ok ? r.json() : null))
+          })
             .then((relData) => {
               if (cancelled || !relData) return;
-              const rawItems = Array.isArray(relData.items)
-                ? (relData.items as YTVideoResult[])
-                : [];
+              const rawItems = relData.items;
               const ranked = selectSmartChannelRelatedVideos(
                 rawItems,
                 chanName,
@@ -205,12 +199,12 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
             });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!cancelled) {
           setErrorMsg(
-            isVi
+            `${isVi
               ? 'Không thể tải thông tin kênh lúc này. Vui lòng thử lại.'
-              : 'Could not load channel profile right now. Please try again.'
+              : 'Could not load channel profile right now. Please try again.'} (${getYouTubeErrorCode(error)})`
           );
         }
       })
@@ -230,18 +224,7 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
       try {
         const matchedTab = channelData.tabs?.find((t) => t.key === tabKey);
         const tabParams = explicitParams || matchedTab?.params || '';
-        const qs = new URLSearchParams({
-          id: channelData.channel.id,
-          tab: tabKey,
-        });
-        if (tabParams) qs.set('params', tabParams);
-        if (channelData.channel.handle) qs.set('handle', channelData.channel.handle);
-        if (channelData.channel.name) qs.set('q', channelData.channel.name);
-        if (channelData.channel.avatar) qs.set('avatar', channelData.channel.avatar);
-
-        const res = await fetch(`/api/media/youtube-channel?${qs.toString()}`);
-        if (!res.ok) throw new Error('Tab load failed');
-        const data: YTChannelBrowseResult = await res.json();
+        const data = await getYouTubeChannel(channelData.channel, tabKey, tabParams);
         setTabItemsCache((prev) => ({
           ...prev,
           [tabKey]: {
@@ -252,7 +235,10 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
             featuredVideo: data.featuredVideo || null,
           },
         }));
-      } catch {
+      } catch (error) {
+        setErrorMsg(
+          `${isVi ? 'Không thể tải tab kênh YouTube' : 'Could not load YouTube channel tab'} (${getYouTubeErrorCode(error)})`
+        );
         setTabItemsCache((prev) => ({
           ...prev,
           [tabKey]: { videos: [], shorts: [], playlists: [], posts: [], featuredVideo: null },
@@ -261,7 +247,7 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
         setLoadingTab(false);
       }
     },
-    [channelData]
+    [channelData, isVi]
   );
 
   // If user clicked a non-home tab while initial channel profile was still loading, fetch it as soon as channelData arrives
@@ -286,15 +272,8 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
     setPlaylistVideos([]);
     setPlaylistLoading(true);
     try {
-      const qs = new URLSearchParams();
-      if (pl.firstVideoId) qs.set('v', pl.firstVideoId);
-      const res = await fetch(
-        `/api/media/youtube-playlist/${encodeURIComponent(pl.id)}${qs.toString() ? `?${qs.toString()}` : ''}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setPlaylistVideos(Array.isArray(data.videos) ? data.videos : []);
-      }
+      const data = await getYouTubePlaylist(pl.id, pl.firstVideoId);
+      setPlaylistVideos(data.videos);
     } catch {
       setPlaylistVideos([]);
     } finally {
@@ -406,12 +385,7 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
   const handleRetry = () => {
     setErrorMsg('');
     setLoadingInitial(true);
-    const params = new URLSearchParams({ tab: 'home' });
-    if (target.id && target.id.startsWith('UC')) params.set('id', target.id);
-    if (target.handle) params.set('handle', target.handle);
-    if (target.name) params.set('q', target.name);
-    fetch(`/api/media/youtube-channel?${params.toString()}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+    getYouTubeChannel(target, 'home')
       .then((data: YTChannelBrowseResult) => {
         setChannelData(data);
         setTabItemsCache({
@@ -424,8 +398,10 @@ export const YouTubeChannelView: React.FC<YouTubeChannelViewProps> = ({
           },
         });
       })
-      .catch(() => {
-        setErrorMsg(isVi ? 'Không thể tải kênh. Vui lòng thử lại.' : 'Failed to load channel.');
+      .catch((error: unknown) => {
+        setErrorMsg(
+          `${isVi ? 'Không thể tải kênh. Vui lòng thử lại.' : 'Failed to load channel.'} (${getYouTubeErrorCode(error)})`
+        );
       })
       .finally(() => setLoadingInitial(false));
   };

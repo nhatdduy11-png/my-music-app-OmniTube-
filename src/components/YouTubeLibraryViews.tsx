@@ -123,6 +123,10 @@ interface YouTubeHomeFeedViewProps {
   quickSingles?: QuickSingleItem[];
   musicDateKey?: string;
   musicMixesLoading?: boolean;
+  musicLoadError?: string | null;
+  onRetryMusicLoad?: () => void;
+  loadError?: string | null;
+  onRetryLoad?: () => void;
   showMusicShelfAtTop?: boolean;
   vnDubbedVideos?: YTVideoResult[];
   vnDubbedLoading?: boolean;
@@ -170,6 +174,10 @@ export const YouTubeHomeFeedView: React.FC<YouTubeHomeFeedViewProps> = ({
   quickSingles = [],
   musicDateKey,
   musicMixesLoading = false,
+  musicLoadError = null,
+  onRetryMusicLoad,
+  loadError = null,
+  onRetryLoad,
   showMusicShelfAtTop = false,
   vnDubbedVideos = [],
   vnDubbedLoading = false,
@@ -757,6 +765,48 @@ export const YouTubeHomeFeedView: React.FC<YouTubeHomeFeedViewProps> = ({
         loading && videos.length > 0 ? 'opacity-65' : 'opacity-100'
       }`}
     >
+      {loadError && videos.length === 0 && !loading && (
+        <div
+          role="alert"
+          className="mx-4 sm:mx-0 rounded-2xl border border-rose-400/20 bg-rose-500/[0.08] p-5 text-center text-sm text-rose-100"
+        >
+          <p>
+            {isVi ? 'Không thể tải danh sách video YouTube' : 'Could not load YouTube videos'}{' '}
+            <span className="font-mono">({loadError})</span>
+          </p>
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-white hover:bg-white/15"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {isVi ? 'Thử lại' : 'Try again'}
+          </button>
+        </div>
+      )}
+      {musicLoadError &&
+        !musicMixesLoading &&
+        musicMixes.length === 0 &&
+        dailyMusicCards.length === 0 &&
+        albums2026.length === 0 && (
+          <div
+            role="alert"
+            className="mx-4 sm:mx-0 rounded-2xl border border-rose-400/20 bg-rose-500/[0.08] p-5 text-center text-sm text-rose-100"
+          >
+            <p>
+              {isVi ? 'Không thể tải YouTube Music' : 'Could not load YouTube Music'}{' '}
+              <span className="font-mono">({musicLoadError})</span>
+            </p>
+            <button
+              type="button"
+              onClick={onRetryMusicLoad}
+              className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-white hover:bg-white/15"
+            >
+              <RefreshCw className="h-4 w-4" />
+              {isVi ? 'Thử lại' : 'Try again'}
+            </button>
+          </div>
+        )}
       {/* Music Category Top Placement: Saved Playlists at top when populated, otherwise lead with Daily New Music + Albums 2026 */}
       {showMusicShelfAtTop && savedMusicPlaylists.length > 0 && savedPlaylistsShelfNode}
       {showMusicShelfAtTop && dailyMusicShelfNode}

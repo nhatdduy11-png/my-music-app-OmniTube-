@@ -24,7 +24,6 @@ import { computeMinimizeChoreographyTiming } from '../utils/motionScrollLogic';
 import { stepPlaybackRate } from '../utils/youtubeKeyboardShortcuts';
 import {
   selectOptimalYouTubeMusicFormat,
-  buildYouTubeMusicAudioUrl,
   shouldAttemptYouTubeMusicAudio,
   computeSmoothedDrift,
   computeAudioSyncAction,
@@ -38,6 +37,7 @@ import {
   type YouTubeMusicAudioFormat,
   type YouTubeMusicSoundProfile,
 } from '../utils/youtubeMusicAudioSync';
+import { getYouTubeAudioStreamUrl } from '../utils/youtubeClient';
 import {
   buildYouTubePlayerLocaleParams,
   appendYouTubeLocaleParams,
@@ -614,32 +614,42 @@ export const YouTubeCustomPlayer: React.FC<YouTubeCustomPlayerProps> = ({
       const optimalFmt = selectOptimalYouTubeMusicFormat(canPlayOpus);
       ytmFormatRef.current = optimalFmt;
       const safeStart = Number.isFinite(startSec) && startSec >= 2 ? Math.floor(startSec) : 0;
-      ytmStreamOffsetSecRef.current = safeStart;
+      ytmStreamOffsetSecRef.current = 0;
       ytmLoadedVideoIdRef.current = targetVideoId;
       ytmLoadStartedAtRef.current = Date.now();
 
-      const streamUrl = buildYouTubeMusicAudioUrl(targetVideoId, optimalFmt, safeStart);
-      if (!streamUrl) {
-        deactivateYouTubeMusicAudio('fallback', true);
-        return;
-      }
+      void getYouTubeAudioStreamUrl(targetVideoId)
+        .then((streamUrl) => {
+          if (ytmLoadTokenRef.current !== token) return;
+          audioEl.addEventListener(
+            'loadedmetadata',
+            () => {
+              if (ytmLoadTokenRef.current !== token || safeStart <= 0) return;
+              try {
+                audioEl.currentTime = safeStart;
+              } catch {
+                // The stream may not expose seekable ranges yet; sync logic retries once buffered.
+              }
+            },
+            { once: true }
+          );
+          audioEl.pause();
+          audioEl.src = streamUrl;
+          audioEl.load();
 
-      try {
-        audioEl.pause();
-        audioEl.src = streamUrl;
-        audioEl.load();
-      } catch {
-        deactivateYouTubeMusicAudio('fallback', true);
-        return;
-      }
-
-      // 16s safety timeout: if stream hasn't buffered on slow network, gracefully keep YouTube native audio
-      ytmLoadTimeoutRef.current = window.setTimeout(() => {
-        if (ytmLoadTokenRef.current !== token) return;
-        if (!ytmActiveRef.current && ytmStatusRef.current === 'loading') {
-          deactivateYouTubeMusicAudio('fallback', true);
-        }
-      }, 16000);
+          // 16s safety timeout: keep native YouTube audio if the stream does not buffer.
+          ytmLoadTimeoutRef.current = window.setTimeout(() => {
+            if (ytmLoadTokenRef.current !== token) return;
+            if (!ytmActiveRef.current && ytmStatusRef.current === 'loading') {
+              deactivateYouTubeMusicAudio('fallback', true);
+            }
+          }, 16000);
+        })
+        .catch(() => {
+          if (ytmLoadTokenRef.current === token) {
+            deactivateYouTubeMusicAudio('fallback', true);
+          }
+        });
     },
     [ensureAudioElement, deactivateYouTubeMusicAudio]
   );
