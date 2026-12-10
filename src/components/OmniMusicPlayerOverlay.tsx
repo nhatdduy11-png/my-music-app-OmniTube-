@@ -52,6 +52,12 @@ import {
   type MochyPlayerStyle,
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
+import {
+  fetchLyrics,
+  loadLyricsProviders,
+  saveLyricsProviders,
+  type LyricsProvider,
+} from '../utils/lyricsProvider';
 import { AnimatedActionIcon, useIconPulseMap } from './AnimatedActionIcon';
 import { CustomLiquidSlider } from './CustomLiquidSlider';
 
@@ -64,6 +70,7 @@ interface OmniMusicPlayerOverlayProps {
   isPlaying: boolean;
   isBuffering: boolean;
   currentTime: number;
+  audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number;
   volume: number;
   muted: boolean;
@@ -91,7 +98,7 @@ interface OmniMusicPlayerOverlayProps {
 
 type PlayerDrawerMode = 'none' | 'lyrics' | 'queue' | 'info';
 
-export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
+export const OmniMusicPlayerOverlay = React.memo<OmniMusicPlayerOverlayProps>(({
   lang,
   open,
   track,
@@ -99,7 +106,8 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   queueIndex,
   isPlaying,
   isBuffering,
-  currentTime,
+  currentTime: initialCurrentTime,
+  audioRef,
   duration,
   volume,
   muted,
@@ -127,13 +135,17 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   const isVi = lang === 'vi';
   const [drawer, setDrawer] = useState<PlayerDrawerMode>('none');
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [playbackTime, setPlaybackTime] = useState(initialCurrentTime);
   const [syncedRaw, setSyncedRaw] = useState('');
   const [plainRaw, setPlainRaw] = useState('');
   const [lyricsProvider, setLyricsProvider] = useState('YouTube Music');
+  const [lyricsProviders, setLyricsProviders] = useState<LyricsProvider[]>(loadLyricsProviders);
+  const [lyricsSettingsOpen, setLyricsSettingsOpen] = useState(false);
   const [lyricsRetryNonce, setLyricsRetryNonce] = useState(0);
   const [pulses, pulseIcon] = useIconPulseMap();
   const [isClosingSheet, setIsClosingSheet] = useState(false);
   const [dragOffsetY, setDragOffsetY] = useState(0);
+  const currentTime = playbackTime;
   const sheetDragStartYRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
@@ -146,6 +158,29 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
   const scrollAnimRafRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef(false);
   const programmaticGuardTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPlaybackTime(initialCurrentTime);
+  }, [initialCurrentTime, track?.id]);
+
+  useEffect(() => {
+    if (!open || !isPlaying) {
+      if (audioRef.current) setPlaybackTime(audioRef.current.currentTime || 0);
+      return;
+    }
+    let frameId = 0;
+    let lastEmit = 0;
+    const tick = (timestamp: number) => {
+      if (timestamp - lastEmit >= 100) {
+        lastEmit = timestamp;
+        const time = audioRef.current?.currentTime || 0;
+        setPlaybackTime((previous) => Math.abs(previous - time) > 0.03 ? time : previous);
+      }
+      frameId = window.requestAnimationFrame(tick);
+    };
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [audioRef, isPlaying, open]);
 
   useEffect(() => {
     if (open) {
@@ -226,7 +261,7 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, drawer, onClose, isClosingSheet]);
 
-  // Eagerly fetch synchronized lyrics from YouTube Music whenever the active track changes
+  // Search enabled providers in priority order, preferring synchronized results.
   useEffect(() => {
     if (!track?.id) return;
     let cancelled = false;
@@ -235,22 +270,24 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     setPlainRaw('');
     setLyricsProvider('YouTube Music');
 
-    const params = new URLSearchParams({
-      videoId: track.id,
-      title: track.title,
-      artist: track.artist,
-      duration: String(Math.round(track.duration || duration || 0)),
-    });
-
-    fetch(`/api/media/lyrics?${params.toString()}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setSyncedRaw(typeof data.syncedLyrics === 'string' ? data.syncedLyrics : '');
-        setPlainRaw(typeof data.plainLyrics === 'string' ? data.plainLyrics : '');
-        if (data.provider) setLyricsProvider(String(data.provider));
+    void fetchLyrics(
+      {
+        videoId: track.id,
+        title: track.title,
+        artist: track.artist,
+        duration: track.duration || duration,
+      },
+      lyricsProviders
+    )
+      .then((result) => {
+        if (cancelled || !result) return;
+        setSyncedRaw(result.syncedLyrics);
+        setPlainRaw(result.plainLyrics);
+        setLyricsProvider(result.provider);
       })
-      .catch(() => {})
+      .catch((error: unknown) => {
+        console.error('Unable to fetch lyrics from configured providers', error);
+      })
       .finally(() => {
         if (!cancelled) setLyricsLoading(false);
       });
@@ -258,7 +295,23 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [track?.id, track?.title, track?.artist, lyricsRetryNonce]);
+  }, [track?.id, track?.title, track?.artist, track?.duration, lyricsRetryNonce, lyricsProviders]);
+
+  const updateLyricsProviders = useCallback((providers: LyricsProvider[]) => {
+    setLyricsProviders(providers);
+    saveLyricsProviders(providers);
+  }, []);
+
+  const moveLyricsProvider = useCallback(
+    (index: number, direction: -1 | 1) => {
+      const target = index + direction;
+      if (target < 0 || target >= lyricsProviders.length) return;
+      const next = [...lyricsProviders];
+      [next[index], next[target]] = [next[target], next[index]];
+      updateLyricsProviders(next);
+    },
+    [lyricsProviders, updateLyricsProviders]
+  );
 
   const cancelLyricsScrollAnim = useCallback(() => {
     if (scrollAnimRafRef.current !== null) {
@@ -851,16 +904,6 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
         style={{
           background: `radial-gradient(circle at 20% 22%, ${palette.meshPrimary} 0%, transparent 56%), radial-gradient(circle at 82% 28%, ${palette.meshSecondary} 0%, transparent 54%), radial-gradient(circle at 50% 84%, ${palette.meshTertiary} 0%, transparent 60%)`,
         }}
-      />
-      {/* Real Blurred Cover Backdrop synced with Ambient Mesh (800ms smooth crossfade on track change) */}
-      <img
-        key={track.id}
-        src={coverSrc}
-        alt=""
-        aria-hidden="true"
-        referrerPolicy="no-referrer"
-        onError={(e) => handleYouTubeThumbError(e.currentTarget, track.id)}
-        className="omni-ambient-mesh mochy-ambient-fade-in pointer-events-none absolute inset-0 z-0 w-full h-full object-cover scale-125"
       />
       <div
         aria-hidden="true"
@@ -1750,6 +1793,63 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
               </button>
             </div>
 
+            <div className="shrink-0 pb-2">
+              <button
+                type="button"
+                aria-expanded={lyricsSettingsOpen}
+                onClick={() => setLyricsSettingsOpen((value) => !value)}
+                className="h-8 px-3 rounded-full mochy-nested-pill text-[11px] font-semibold text-white/75 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>{isVi ? 'Sắp xếp nguồn lời' : 'Sort providers'}</span>
+                <span className="text-white/45">· {lyricsProvider}</span>
+              </button>
+              {lyricsSettingsOpen && (
+                <div className="mt-2 rounded-2xl mochy-nested-card p-2.5 space-y-1">
+                  {lyricsProviders.map((provider, index) => (
+                    <div key={provider.id} className="flex items-center gap-2 min-h-9">
+                      <input
+                        type="checkbox"
+                        checked={provider.enabled}
+                        aria-label={`${provider.label} ${isVi ? 'đang bật' : 'enabled'}`}
+                        onChange={(event) =>
+                          updateLyricsProviders(
+                            lyricsProviders.map((item) =>
+                              item.id === provider.id
+                                ? { ...item, enabled: event.currentTarget.checked }
+                                : item
+                            )
+                          )
+                        }
+                        className="accent-white"
+                      />
+                      <span className={`min-w-0 flex-1 text-xs ${provider.enabled ? 'text-white/85' : 'text-white/40'}`}>
+                        {index + 1}. {provider.label}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label={`${isVi ? 'Đưa lên' : 'Move up'} ${provider.label}`}
+                        onClick={() => moveLyricsProvider(index, -1)}
+                        className="w-7 h-7 rounded-full text-white/65 disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronUp className="w-4 h-4 shrink-0" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === lyricsProviders.length - 1}
+                        aria-label={`${isVi ? 'Đưa xuống' : 'Move down'} ${provider.label}`}
+                        onClick={() => moveLyricsProvider(index, 1)}
+                        className="w-7 h-7 rounded-full text-white/65 disabled:opacity-25 flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronDown className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Progressive-Blur Synced Lyrics Scroll Stage + Floating Right Actions (^ & Heart) */}
             <div className="relative flex-1 min-h-0">
               <div
@@ -2197,4 +2297,4 @@ export const OmniMusicPlayerOverlay: React.FC<OmniMusicPlayerOverlayProps> = ({
     </div>,
     document.body
   );
-};
+});

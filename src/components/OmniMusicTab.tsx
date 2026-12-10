@@ -68,6 +68,7 @@ import {
   type OmniMusicSubTab,
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
+import { RafAudioProgress } from '../utils/androidPerf';
 import {
   getYouTubeAudioStreamUrl,
   getYouTubeErrorCode,
@@ -218,6 +219,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const [listeningSeconds, setListeningSeconds] = useState<number>(() =>
     loadJsonStorage<number>(OMNI_MUSIC_STATS_KEY, 0)
   );
+  const listeningSecondsRef = useRef(listeningSeconds);
   const [playerStyle, setPlayerStyle] = useState<MochyPlayerStyle>(() =>
     loadJsonStorage<MochyPlayerStyle>(OMNI_MUSIC_STYLE_KEY, 'vinyl')
   );
@@ -827,30 +829,23 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     }
   }, [volume, muted]);
 
-  // Smooth 60fps lyric & progress clock when fullscreen player is open & playing
-  useEffect(() => {
-    if (!isPlaying || !playerExpanded) return;
-    let rafId = 0;
-    let lastEmit = 0;
-    const tick = (ts: number) => {
-      const el = audioRef.current;
-      if (el && !el.paused && ts - lastEmit >= 50) {
-        lastEmit = ts;
-        setCurrentTime(el.currentTime || 0);
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, playerExpanded]);
-
   useEffect(() => {
     if (!isPlaying) return;
     const id = window.setInterval(() => {
-      setListeningSeconds((s) => s + 1);
+      listeningSecondsRef.current += 1;
+      try {
+        localStorage.setItem(OMNI_MUSIC_STATS_KEY, String(listeningSecondsRef.current));
+      } catch (error) {
+        console.warn('Unable to persist listening time', error);
+      }
+      if (subTab === 'audioLab') setListeningSeconds(listeningSecondsRef.current);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying]);
+  }, [isPlaying, subTab]);
+
+  useEffect(() => {
+    if (subTab === 'audioLab') setListeningSeconds(listeningSecondsRef.current);
+  }, [subTab]);
 
   const playTrackInQueue = useCallback(
     (tracks: OmniMusicTrack[], startIndex = 0, expandOverlay = false, forceRestart = false) => {
@@ -1067,7 +1062,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const handleStepTrack = useCallback(
     (delta: 1 | -1) => {
       if (queue.length === 0) return;
-      if (delta === -1 && currentTime > 4 && audioRef.current) {
+      if (delta === -1 && (audioRef.current?.currentTime || 0) > 4 && audioRef.current) {
         audioRef.current.currentTime = 0;
         setCurrentTime(0);
         return;
@@ -1083,7 +1078,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       }
       playTrackInQueue(queue, nextIdx, false, true);
     },
-    [queue, queueIndex, currentTime, shuffle, playTrackInQueue]
+    [queue, queueIndex, shuffle, playTrackInQueue]
   );
 
   const handleSeek = useCallback((sec: number) => {
@@ -1135,16 +1130,19 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     handleSeek,
   ]);
 
-  // Keep Android lock-screen scrub bar synced once per integer second
-  const wholeCurrentSecond = Math.floor(currentTime);
   useEffect(() => {
     if (!currentTrack || duration <= 0) return;
-    updateMediaSessionPositionState(
-      wholeCurrentSecond,
-      duration,
-      audioRef.current?.playbackRate || 1
-    );
-  }, [currentTrack?.id, wholeCurrentSecond, duration]);
+    const syncPosition = () => {
+      updateMediaSessionPositionState(
+        audioRef.current?.currentTime || 0,
+        duration,
+        audioRef.current?.playbackRate || 1
+      );
+    };
+    syncPosition();
+    const timerId = window.setInterval(syncPosition, 1000);
+    return () => window.clearInterval(timerId);
+  }, [currentTrack?.id, duration]);
 
   // Clean up Media Session handlers when Omni Music unmounts
   useEffect(() => {
@@ -1209,9 +1207,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     { id: 'audioLab', labelVi: 'Hồ sơ & DSP', labelEn: 'Hub & DSP', icon: OmniMusicEmblem },
   ];
 
-  const miniProgressPct =
-    duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-
   // Library bento cover helpers (tilted fanned covers matching Screenshot 2!)
   const songBentoCovers = (likedTracks.length > 0 ? likedTracks : allHomeTracks).slice(0, 2);
   const playlistBentoCovers = savedMusicPlaylists
@@ -1239,7 +1234,6 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         }}
         onWaiting={() => setIsBuffering(true)}
         onPause={() => setIsPlaying(false)}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
           const d = el.duration;
@@ -3593,9 +3587,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             data-testid="omni-music-mini-progress"
             className="h-[2.5px] mx-3 mb-0.5 rounded-full overflow-hidden bg-white/[0.08]"
           >
-            <div
-              className="h-full bg-white transition-[width] duration-200 shadow-[0_0_8px_rgba(255,255,255,0.55)]"
-              style={{ width: `${miniProgressPct}%` }}
+            <RafAudioProgress
+              audioRef={audioRef}
+              duration={duration}
+              isPlaying={isPlaying}
+              testId="omni-music-mini-progress-fill"
+              className="h-full w-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.55)]"
             />
           </div>
         </div>
@@ -3643,6 +3640,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         isPlaying={isPlaying}
         isBuffering={isBuffering}
         currentTime={currentTime}
+        audioRef={audioRef}
         duration={duration}
         volume={volume}
         muted={muted}

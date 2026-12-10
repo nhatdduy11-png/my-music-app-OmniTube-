@@ -527,15 +527,15 @@ input[type="range"] {
   border: none;
 }
 
-/* Sleek Smoked Glass floating bottom dock (#101828 @ 30%, blur 16px, saturate 120%) */
+/* Smoked Glass floating bottom dock */
 .yt-liquid-glass-dock {
-  background: rgba(16, 24, 40, 0.3);
-  backdrop-filter: blur(16px) saturate(120%);
-  -webkit-backdrop-filter: blur(16px) saturate(120%);
-  border: none;
+  background: rgba(15, 15, 18, 0.72);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 12px 32px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.34);
 }
 
 /* Subtle gentle entrance micro-animation for watch panels & popovers */
@@ -1411,14 +1411,59 @@ button:active [data-icon-animating="false"] .omni-icon-glyph,
   animation: mochyAmbientFadeIn 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Ambient Mesh Lighting Layer directly behind frosted glass cards on Obsidian Dark #09090B */
+/* Lightweight GPU-backed radial ambient layer behind the player surfaces */
 .omni-ambient-mesh {
-  -webkit-filter: blur(76px) saturate(170%);
-  filter: blur(76px) saturate(170%);
-  opacity: 0.48;
+  contain: strict;
+  transform: translateZ(0);
+  opacity: 0.4;
   transition:
     background 800ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 800ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="omni-music-fullscreen-player"] button {
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+[data-testid="omni-music-player-prev"] > svg,
+[data-testid="omni-music-player-next"] > svg,
+[data-testid="omni-music-player-playpause"] > svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+[data-testid="yt-player-stage"] {
+  width: 100%;
+}
+
+.yt-watch-sticky-player {
+  top: calc(44px + env(safe-area-inset-top, 0px));
+}
+
+[data-testid="yt-native-video-box"] iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+[data-testid="yt-custom-player"]:fullscreen,
+[data-testid="yt-custom-player"]:-webkit-full-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
+[data-testid="yt-custom-player"]:fullscreen [data-testid="yt-player-stage"],
+[data-testid="yt-custom-player"]:-webkit-full-screen [data-testid="yt-player-stage"] {
+  width: min(100vw, 177.78vh);
+  height: min(100vh, 56.25vw);
+  aspect-ratio: 16 / 9;
+  margin: auto;
 }
 
 /* ============================================================================
@@ -1645,7 +1690,7 @@ button:active [data-icon-animating="false"] .omni-icon-glyph,
   mask-image: linear-gradient(to bottom, transparent 0%, black 16%, black 84%, transparent 100%);
 }
 
-/* Apple Music / Mochy Progressive Depth-of-Field Lyrics (Left-Anchored, 0.6s Liquid Spring Curve) */
+/* Apple Music / Mochy Progressive Focus Lyrics (transform + opacity only) */
 .mochy-lyric-line {
   text-align: left;
   transform-origin: left center;
@@ -1653,50 +1698,42 @@ button:active [data-icon-animating="false"] .omni-icon-glyph,
   letter-spacing: -0.02em;
   transition:
     transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    filter 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    color 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    text-shadow 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, filter, opacity;
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
 /* Distance = 0 (Active Line): Pure white, crisp focus, soft contained halo (never clips scrollport left edge) */
 .mochy-lyric-line[data-lyric-distance="active"] {
   color: #ffffff;
   opacity: 1;
-  filter: blur(0px);
   transform: scale(1.045);
   text-shadow: 0 2px 14px rgba(255, 255, 255, 0.22);
 }
 
-/* Distance = 1 (Immediately Adjacent Above/Below): Soft depth-of-field blur */
+/* Distance = 1 (Immediately Adjacent Above/Below): softer focus */
 .mochy-lyric-line[data-lyric-distance="near"] {
   color: #ffffff;
   opacity: 0.44;
-  filter: blur(1.1px);
   transform: scale(0.985);
   text-shadow: none;
 }
 
-/* Distance >= 2 (Further Lines): Deeper atmospheric blur */
+/* Distance >= 2 (Further Lines): lower emphasis */
 .mochy-lyric-line[data-lyric-distance="far"] {
   color: #ffffff;
   opacity: 0.21;
-  filter: blur(2.6px);
   transform: scale(0.955);
   text-shadow: none;
 }
 
-/* Smart Manual Scroll Browsing (3.5s): Temporarily dissolve blur on all lines for effortless reading */
+/* Smart Manual Scroll Browsing (3.5s): raise contrast while the user browses */
 [data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="near"],
 [data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="far"] {
-  filter: blur(0px);
   opacity: 0.72;
   transform: scale(0.99);
 }
 
 [data-lyrics-browsing="true"] .mochy-lyric-line[data-lyric-distance="active"] {
-  filter: blur(0px);
   opacity: 1;
   transform: scale(1.03);
 }
@@ -1706,7 +1743,6 @@ button:active [data-icon-animating="false"] .omni-icon-glyph,
   .mochy-lyric-line[data-active-lyric="false"]:hover,
   .mochy-lyric-line[data-active-lyric="false"]:focus-visible {
     opacity: 0.88;
-    filter: blur(0px);
   }
 }
 
