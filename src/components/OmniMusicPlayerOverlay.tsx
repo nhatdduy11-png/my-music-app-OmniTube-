@@ -69,6 +69,8 @@ interface OmniMusicPlayerOverlayProps {
   queueIndex: number;
   isPlaying: boolean;
   isBuffering: boolean;
+  playbackError: string | null;
+  onRetryPlayback: () => void;
   currentTime: number;
   audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number;
@@ -994,6 +996,25 @@ export const OmniMusicPlayerOverlay = React.memo<OmniMusicPlayerOverlayProps>(({
           </AnimatedActionIcon>
         </button>
       </div>
+
+      {playbackError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="relative z-30 mx-4 mb-2 flex items-center justify-between gap-3 rounded-2xl border border-red-300/20 bg-red-950/45 px-4 py-3 text-xs text-white/90"
+        >
+          <span className="min-w-0 break-all">
+            {isVi ? 'Lỗi phát nhạc' : 'Playback error'}: {playbackError}
+          </span>
+          <button
+            type="button"
+            onClick={onRetryPlayback}
+            className="shrink-0 rounded-full bg-white px-3.5 py-2 font-semibold text-black"
+          >
+            {isVi ? 'Thử lại' : 'Try again'}
+          </button>
+        </div>
+      )}
 
       {/* Main Player Canvas — Safe scrollable flex-col (uses child my-auto so mobile tall views NEVER clip at top!) */}
       <div className="relative z-10 flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 sm:px-10 py-2 sm:py-4 flex flex-col">

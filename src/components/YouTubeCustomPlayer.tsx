@@ -51,7 +51,7 @@ declare global {
   }
 }
 
-function loadYouTubeIframeAPI(): Promise<any> {
+export function loadYouTubeIframeAPI(): Promise<any> {
   if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
   if (window.YT && window.YT.Player) {
     return Promise.resolve(window.YT);
@@ -59,11 +59,23 @@ function loadYouTubeIframeAPI(): Promise<any> {
   if (window.__omniYtApiPromise) {
     return window.__omniYtApiPromise;
   }
-  window.__omniYtApiPromise = new Promise((resolve, reject) => {
+  const apiPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    let poll: number | undefined;
+    let timeout: number | undefined;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (poll !== undefined) window.clearInterval(poll);
+      if (timeout !== undefined) window.clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve(window.YT);
+    };
+
     const prevReady = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       if (typeof prevReady === 'function') prevReady();
-      resolve(window.YT);
+      finish();
     };
 
     const existing = document.querySelector('script[src*="youtube.com/iframe_api"]');
@@ -71,27 +83,31 @@ function loadYouTubeIframeAPI(): Promise<any> {
       const tag = document.createElement('script');
       tag.src = 'https://www.youtube.com/iframe_api';
       tag.async = true;
-      tag.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
+      tag.onerror = () => finish(new Error('Failed to load YouTube IFrame API'));
       document.head.appendChild(tag);
     }
 
-    const poll = window.setInterval(() => {
+    poll = window.setInterval(() => {
       if (window.YT && window.YT.Player) {
-        window.clearInterval(poll);
-        resolve(window.YT);
+        finish();
       }
     }, 100);
 
-    window.setTimeout(() => {
-      window.clearInterval(poll);
+    timeout = window.setTimeout(() => {
       if (window.YT && window.YT.Player) {
-        resolve(window.YT);
+        finish();
       } else {
-        reject(new Error('YouTube IFrame API load timeout'));
+        finish(new Error('YouTube IFrame API load timeout'));
       }
     }, 6500);
   });
-  return window.__omniYtApiPromise;
+  window.__omniYtApiPromise = apiPromise;
+  void apiPromise.catch(() => {
+    if (window.__omniYtApiPromise === apiPromise) {
+      window.__omniYtApiPromise = undefined;
+    }
+  });
+  return apiPromise;
 }
 
 /**

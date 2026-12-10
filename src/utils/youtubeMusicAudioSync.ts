@@ -1,3 +1,5 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+
 export type YouTubeMusicAudioStatus = 'off' | 'connecting' | 'active' | 'fallback';
 export type YouTubeMusicAudioFormat = 'opus' | 'mp3';
 export type YouTubeMusicSoundProfile = 'auto' | 'pure' | 'deep-bass';
@@ -33,8 +35,242 @@ export type AudioSyncAction =
   | { kind: 'reload-stream'; startSec: number; driftSec: number };
 
 const YT_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+const MUSIC_AUDIO_TIMEOUT_MS = 6_000;
+const MUSIC_AUDIO_PRIMARY_TIMEOUT_MS = 3_000;
+const musicAudioUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const musicAudioUrlInflight = new Map<string, Promise<string>>();
+const MUSIC_AUDIO_FALLBACKS = [
+  (id: string) => `https://pipedapi.kavin.rocks/streams/${id}`,
+  (id: string) => `https://api.piped.private.coffee/streams/${id}`,
+  (id: string) => `https://inv.nadeko.net/api/v1/videos/${id}`,
+  (id: string) => `https://invidious.nerdvpn.de/api/v1/videos/${id}`,
+];
 const YTM_AUDIO_ENABLED_KEY = 'omnitube_ytm_audio_enabled_v1';
 const YTM_SOUND_PROFILE_KEY = 'omnitube_ytm_sound_profile_v1';
+
+export class OmniMusicAudioStreamError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(`Omni Music audio stream unavailable (${code}).`);
+    this.name = 'OmniMusicAudioStreamError';
+    this.code = code;
+  }
+}
+
+function readAudioUrl(payload: any): string | null {
+  const formats = [
+    ...(payload?.streamingData?.adaptiveFormats || []),
+    ...(payload?.streamingData?.formats || []),
+  ];
+  const format = formats.find(
+    (item: any) =>
+      String(item?.mimeType || '').startsWith('audio/') &&
+      typeof item?.url === 'string' &&
+      item.url.startsWith('https://')
+  );
+  if (format?.url) return format.url;
+
+  const streams = Array.isArray(payload?.audioStreams) ? payload.audioStreams : [];
+  const stream = streams
+    .filter((item: any) => typeof item?.url === 'string' && item.url.startsWith('https://'))
+    .sort((a: any, b: any) => Number(b?.bitrate || 0) - Number(a?.bitrate || 0))[0];
+  return stream?.url || null;
+}
+
+async function requestMusicJson(
+  url: string,
+  init: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string },
+  deadline: number
+): Promise<any> {
+  const timeoutMs = Math.max(1, Math.min(MUSIC_AUDIO_TIMEOUT_MS, deadline - Date.now()));
+  if (Date.now() >= deadline) throw new OmniMusicAudioStreamError('TIMEOUT');
+
+  if (Capacitor.isNativePlatform()) {
+    const request = CapacitorHttp.request({
+      url,
+      method: init.method || 'GET',
+      headers: init.headers,
+      data: init.body,
+      connectTimeout: timeoutMs,
+      readTimeout: timeoutMs,
+    }).then((response) => {
+      if (response.status < 200 || response.status >= 300) {
+        throw new OmniMusicAudioStreamError(`HTTP_${response.status}`);
+      }
+      return typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
+    });
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        request,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new OmniMusicAudioStreamError('TIMEOUT')),
+            timeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      body: init.body,
+    });
+    if (!response.ok) throw new OmniMusicAudioStreamError(`HTTP_${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (error instanceof OmniMusicAudioStreamError) throw error;
+    if (controller.signal.aborted) throw new OmniMusicAudioStreamError('TIMEOUT');
+    throw new OmniMusicAudioStreamError('NETWORK_ERROR');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function getMusicPlayerBody(videoId: string, clientName: 'ANDROID' | 'IOS') {
+  const client =
+    clientName === 'ANDROID'
+      ? {
+          clientName: 'ANDROID',
+          clientVersion: '20.10.38',
+          androidSdkVersion: 35,
+          osName: 'Android',
+          osVersion: '15',
+          platform: 'MOBILE',
+          hl: 'vi',
+          gl: 'VN',
+        }
+      : {
+          clientName: 'IOS',
+          clientVersion: '20.10.4',
+          deviceModel: 'iPhone16,2',
+          osName: 'iPhone',
+          osVersion: '18.5.0',
+          platform: 'MOBILE',
+          hl: 'vi',
+          gl: 'VN',
+        };
+  return {
+    context: { client },
+    videoId,
+    contentCheckOk: true,
+    racyCheckOk: true,
+  };
+}
+
+export async function getOmniMusicAudioStreamUrl(
+  videoId: string,
+  options: { forceRefresh?: boolean } = {}
+): Promise<string> {
+  const id = String(videoId || '').trim();
+  if (!YT_ID_REGEX.test(id)) throw new OmniMusicAudioStreamError('INVALID_VIDEO_ID');
+
+  const cached = musicAudioUrlCache.get(id);
+  if (!options.forceRefresh && cached && cached.expiresAt > Date.now()) return cached.url;
+  let inflight = options.forceRefresh ? undefined : musicAudioUrlInflight.get(id);
+  if (!inflight) {
+    inflight = resolveOmniMusicAudioStreamUrl(id);
+    if (!options.forceRefresh) musicAudioUrlInflight.set(id, inflight);
+  }
+  try {
+    return await inflight;
+  } finally {
+    if (musicAudioUrlInflight.get(id) === inflight) musicAudioUrlInflight.delete(id);
+  }
+}
+
+async function resolveOmniMusicAudioStreamUrl(id: string): Promise<string> {
+  const deadline = Date.now() + MUSIC_AUDIO_TIMEOUT_MS;
+  const primaryDeadline = Math.min(
+    deadline,
+    Date.now() + MUSIC_AUDIO_PRIMARY_TIMEOUT_MS
+  );
+  const endpoint = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+  let lastCode = 'NO_AUDIO_STREAM';
+  const playerResults = await Promise.allSettled(
+    (['ANDROID', 'IOS'] as const).map(async (client) => {
+      const payload = await requestMusicJson(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-YouTube-Client-Name': client === 'ANDROID' ? '3' : '5',
+            'X-YouTube-Client-Version':
+              client === 'ANDROID' ? '20.10.38' : '20.10.4',
+          },
+          body: JSON.stringify(getMusicPlayerBody(id, client)),
+        },
+        primaryDeadline
+      );
+      const url = readAudioUrl(payload);
+      if (!url) {
+        throw new OmniMusicAudioStreamError(
+          String(payload?.playabilityStatus?.status || 'NO_AUDIO_STREAM')
+        );
+      }
+      if (!isSafeUpstreamAudioUrl(url, id)) {
+        throw new OmniMusicAudioStreamError('UNSAFE_AUDIO_URL');
+      }
+      return url;
+    })
+  );
+  const direct = playerResults.find(
+    (result): result is PromiseFulfilledResult<string> => result.status === 'fulfilled'
+  );
+  if (direct) {
+    musicAudioUrlCache.set(id, { url: direct.value, expiresAt: Date.now() + 5 * 60_000 });
+    return direct.value;
+  }
+  const playerError = playerResults.find(
+    (result) =>
+      result.status === 'rejected' &&
+      result.reason instanceof OmniMusicAudioStreamError &&
+      result.reason.code !== 'NO_AUDIO_STREAM'
+  );
+  if (playerError?.status === 'rejected') {
+    lastCode = playerError.reason.code;
+  }
+
+  if (Date.now() < deadline) {
+    const fallbackResults = await Promise.allSettled(
+      MUSIC_AUDIO_FALLBACKS.map(async (urlForId) => {
+        const payload = await requestMusicJson(urlForId(id), {}, deadline);
+        const url = readAudioUrl(payload);
+        if (url && isSafeUpstreamAudioUrl(url, id)) return url;
+        throw new OmniMusicAudioStreamError('NO_AUDIO_STREAM');
+      })
+    );
+    const fallback = fallbackResults.find(
+      (result): result is PromiseFulfilledResult<string> => result.status === 'fulfilled'
+    );
+    if (fallback) {
+      musicAudioUrlCache.set(id, { url: fallback.value, expiresAt: Date.now() + 5 * 60_000 });
+      return fallback.value;
+    }
+    if (fallbackResults.every((result) => result.status === 'rejected')) {
+      const fallbackError = fallbackResults.find(
+        (result) =>
+          result.status === 'rejected' &&
+          result.reason instanceof OmniMusicAudioStreamError &&
+          result.reason.code !== 'NO_AUDIO_STREAM'
+      );
+      if (fallbackError?.status === 'rejected') lastCode = fallbackError.reason.code;
+    }
+  } else {
+    lastCode = 'TIMEOUT';
+  }
+
+  throw new OmniMusicAudioStreamError(lastCode);
+}
 
 /**
  * Selects the optimal YouTube Music audio streaming format.
