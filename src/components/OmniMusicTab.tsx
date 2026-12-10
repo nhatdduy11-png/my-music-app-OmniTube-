@@ -68,6 +68,7 @@ import {
   type OmniMusicSubTab,
   type OmniMusicTrack,
 } from '../utils/omniMusicLogic';
+import { RafAudioProgress } from '../utils/androidPerf';
 import {
   getOmniMusicAudioStreamUrl,
   OmniMusicAudioStreamError,
@@ -357,6 +358,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
         typeof value === 'number' && Number.isFinite(value) && value >= 0
     )
   );
+  const listeningSecondsRef = useRef(listeningSeconds);
   const [playerStyle, setPlayerStyle] = useState<MochyPlayerStyle>(() =>
     loadJsonStorage<MochyPlayerStyle>(
       OMNI_MUSIC_STYLE_KEY,
@@ -1067,51 +1069,23 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     }
   }, [volume, muted]);
 
-  // Smooth 60fps lyric & progress clock when fullscreen player is open & playing
-  useEffect(() => {
-    if (!isPlaying || !playerExpanded) return;
-    let rafId = 0;
-    let lastEmit = 0;
-    const tick = (ts: number) => {
-      const el = audioRef.current;
-      const iframeTime = useIframeFallback
-        ? iframePlayerRef.current?.getCurrentTime()
-        : undefined;
-      if (
-        ts - lastEmit >= 50 &&
-        (useIframeFallback
-          ? Number.isFinite(iframeTime)
-          : Boolean(el && !el.paused))
-      ) {
-        lastEmit = ts;
-        setCurrentTime(useIframeFallback ? iframeTime || 0 : el?.currentTime || 0);
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, playerExpanded, useIframeFallback]);
-
-  useEffect(() => {
-    if (!useIframeFallback) return;
-    const timerId = window.setInterval(() => {
-      const player = iframePlayerRef.current;
-      if (!player) return;
-      const time = player.getCurrentTime();
-      const length = player.getDuration();
-      if (Number.isFinite(time)) setCurrentTime(time);
-      if (Number.isFinite(length) && length > 0) setDuration(length);
-    }, 250);
-    return () => window.clearInterval(timerId);
-  }, [useIframeFallback]);
-
   useEffect(() => {
     if (!isPlaying) return;
     const id = window.setInterval(() => {
-      setListeningSeconds((s) => s + 1);
+      listeningSecondsRef.current += 1;
+      try {
+        localStorage.setItem(OMNI_MUSIC_STATS_KEY, String(listeningSecondsRef.current));
+      } catch (error) {
+        console.warn('Unable to persist listening time', error);
+      }
+      if (subTab === 'audioLab') setListeningSeconds(listeningSecondsRef.current);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying]);
+  }, [isPlaying, subTab]);
+
+  useEffect(() => {
+    if (subTab === 'audioLab') setListeningSeconds(listeningSecondsRef.current);
+  }, [subTab]);
 
   const playTrackInQueue = useCallback(
     (tracks: OmniMusicTrack[], startIndex = 0, expandOverlay = false, forceRestart = false) => {
@@ -1446,9 +1420,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
   const handleStepTrack = useCallback(
     (delta: 1 | -1) => {
       if (queue.length === 0) return;
-      if (delta === -1 && currentTime > 4 && audioRef.current) {
-        if (useIframeFallback) iframePlayerRef.current?.seekTo(0, true);
-        else audioRef.current.currentTime = 0;
+      if (delta === -1 && (audioRef.current?.currentTime || 0) > 4 && audioRef.current) {
+        audioRef.current.currentTime = 0;
         setCurrentTime(0);
         return;
       }
@@ -1463,7 +1436,7 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
       }
       playTrackInQueue(queue, nextIdx, false, true);
     },
-    [queue, queueIndex, currentTime, shuffle, playTrackInQueue, useIframeFallback]
+    [queue, queueIndex, shuffle, playTrackInQueue]
   );
   handleStepTrackRef.current = handleStepTrack;
 
@@ -1652,16 +1625,19 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
     useIframeFallback,
   ]);
 
-  // Keep Android lock-screen scrub bar synced once per integer second
-  const wholeCurrentSecond = Math.floor(currentTime);
   useEffect(() => {
     if (!currentTrack || duration <= 0) return;
-    updateMediaSessionPositionState(
-      wholeCurrentSecond,
-      duration,
-      useIframeFallback ? iframePlayerRef.current?.getPlaybackRate() || 1 : audioRef.current?.playbackRate || 1
-    );
-  }, [currentTrack?.id, wholeCurrentSecond, duration, useIframeFallback]);
+    const syncPosition = () => {
+      updateMediaSessionPositionState(
+        audioRef.current?.currentTime || 0,
+        duration,
+        audioRef.current?.playbackRate || 1
+      );
+    };
+    syncPosition();
+    const timerId = window.setInterval(syncPosition, 1000);
+    return () => window.clearInterval(timerId);
+  }, [currentTrack?.id, duration]);
 
   // Clean up Media Session handlers when Omni Music unmounts
   useEffect(() => {
@@ -1769,16 +1745,8 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
           setPlaybackError(null);
           setIsPlaying(true);
         }}
-        onWaiting={() => {
-          if (desiredPlayingRef.current && !useIframeFallback) setIsBuffering(true);
-        }}
-        onPause={() => {
-          if (!useIframeFallback && !desiredPlayingRef.current) {
-            setIsBuffering(false);
-            setIsPlaying(false);
-          }
-        }}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+        onWaiting={() => setIsBuffering(true)}
+        onPause={() => setIsPlaying(false)}
         onLoadedMetadata={(e) => {
           const el = e.currentTarget;
           const d = el.duration;
@@ -4141,9 +4109,12 @@ export const OmniMusicTab: React.FC<OmniMusicTabProps> = ({
             data-testid="omni-music-mini-progress"
             className="h-[2.5px] mx-3 mb-0.5 rounded-full overflow-hidden bg-white/[0.08]"
           >
-            <div
-              className="h-full w-full origin-left bg-white shadow-[0_0_8px_rgba(255,255,255,0.55)]"
-              style={{ transform: `scaleX(${miniProgressPct / 100})` }}
+            <RafAudioProgress
+              audioRef={audioRef}
+              duration={duration}
+              isPlaying={isPlaying}
+              testId="omni-music-mini-progress-fill"
+              className="h-full w-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.55)]"
             />
           </div>
               </div>

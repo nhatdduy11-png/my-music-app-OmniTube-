@@ -5909,7 +5909,7 @@ export const YouTubeHiFiWatchTab: React.FC<YouTubeHiFiWatchTabProps> = ({
                             ? 'lg:col-span-2 z-30 relative'
                             : isShortLandscape
                             ? 'static relative z-30'
-                            : 'max-md:sticky max-md:top-11 md:static z-30 transition-shadow duration-300'
+                            : 'yt-watch-sticky-player max-md:sticky md:static z-30 transition-shadow duration-300'
                           : 'w-full h-full pointer-events-none'
                       }
                     >

@@ -20,7 +20,7 @@ interface CustomLiquidSliderProps {
  * Rests at a sleek 4px track and expands smoothly to 8px with a soft luminous glow
  * on hover, touch, or active dragging.
  */
-export const CustomLiquidSlider: React.FC<CustomLiquidSliderProps> = ({
+export const CustomLiquidSlider = React.memo<CustomLiquidSliderProps>(({
   value,
   min,
   max,
@@ -188,4 +188,4 @@ export const CustomLiquidSlider: React.FC<CustomLiquidSliderProps> = ({
       </div>
     </div>
   );
-};
+});
