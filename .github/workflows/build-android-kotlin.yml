@@ -42,7 +42,7 @@ jobs:
 
       - name: Build debug APK
         working-directory: android-kotlin
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

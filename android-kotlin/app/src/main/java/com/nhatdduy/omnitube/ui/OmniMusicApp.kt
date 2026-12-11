@@ -1,0 +1,883 @@
+package com.nhatdduy.omnitube.ui
+
+import android.webkit.WebView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import com.nhatdduy.omnitube.data.LyricsRepository
+import com.nhatdduy.omnitube.data.LyricsResult
+import com.nhatdduy.omnitube.data.MusicPreferences
+import com.nhatdduy.omnitube.data.MusicTrack
+import com.nhatdduy.omnitube.data.YouTubeMusicRepository
+import com.nhatdduy.omnitube.data.activeLyricIndex
+import com.nhatdduy.omnitube.data.formatTrackDuration
+import com.nhatdduy.omnitube.data.normalizeBackendBaseUrl
+import com.nhatdduy.omnitube.data.parseSyncedLyrics
+import com.nhatdduy.omnitube.player.YouTubeEmbedPlayer
+import kotlinx.coroutines.launch
+import org.json.JSONException
+import java.io.IOException
+
+private enum class MusicDestination(val label: String) {
+    HOME("Trang chủ"),
+    SEARCH("Tìm kiếm"),
+    LIBRARY("Thư viện"),
+    LYRICS("Lời bài hát"),
+}
+
+private enum class LibraryFilter(val label: String) {
+    LIKED("Đã thích"),
+    RECENT("Gần đây"),
+}
+
+private data class MusicMood(
+    val name: String,
+    val query: String,
+)
+
+private val musicMoods = listOf(
+    MusicMood("V-Pop", "nhạc trẻ V-Pop mới nhất"),
+    MusicMood("Chill", "nhạc chill lofi acoustic"),
+    MusicMood("Ballad", "nhạc ballad Việt Nam"),
+    MusicMood("K-Pop", "K-Pop official music video"),
+    MusicMood("EDM", "nhạc EDM remix"),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OmniMusicApp(
+    onPlayerViewCreated: (WebView?) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember(context) { MusicPreferences(context) }
+    val youtubeRepository = remember { YouTubeMusicRepository() }
+    val lyricsRepository = remember(context) { LyricsRepository(context) }
+    val coroutineScope = rememberCoroutineScope()
+
+    var selectedDestination by rememberSaveable { mutableStateOf(MusicDestination.HOME) }
+    var libraryFilter by rememberSaveable { mutableStateOf(LibraryFilter.LIKED) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var submittedQuery by rememberSaveable { mutableStateOf("") }
+    var backendBaseUrl by remember { mutableStateOf(preferences.backendBaseUrl()) }
+    var backendUrlDraft by remember { mutableStateOf("") }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    var searchResults by remember { mutableStateOf(emptyList<MusicTrack>()) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var currentTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var likedTracks by remember { mutableStateOf(preferences.likedTracks()) }
+    var recentTracks by remember { mutableStateOf(preferences.recentTracks()) }
+    var lyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
+    var lyricsLoading by remember { mutableStateOf(false) }
+    var lyricsError by remember { mutableStateOf<String?>(null) }
+    var playbackPositionMillis by remember { mutableLongStateOf(0L) }
+    var playbackDurationMillis by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playerWebView by remember { mutableStateOf<WebView?>(null) }
+
+    fun runSearch(rawQuery: String) {
+        val cleanQuery = rawQuery.trim()
+        if (cleanQuery.isEmpty()) {
+            searchError = "Nhập tên bài hát hoặc nghệ sĩ để tìm kiếm."
+            return
+        }
+        if (backendBaseUrl.isBlank()) {
+            searchError = "Hãy cấu hình máy chủ tìm kiếm trong Cài đặt."
+            backendUrlDraft = backendBaseUrl
+            settingsError = null
+            showSettings = true
+            return
+        }
+
+        submittedQuery = cleanQuery
+        searchResults = emptyList()
+        searchError = null
+        searchLoading = true
+        coroutineScope.launch {
+            try {
+                searchResults = youtubeRepository.search(backendBaseUrl, cleanQuery)
+            } catch (error: IOException) {
+                searchError = error.message ?: "Không thể kết nối đến máy chủ tìm kiếm."
+            } catch (error: IllegalArgumentException) {
+                searchError = error.message ?: "URL máy chủ tìm kiếm không hợp lệ."
+            } finally {
+                searchLoading = false
+            }
+        }
+    }
+
+    fun playTrack(track: MusicTrack) {
+        currentTrack = track
+        recentTracks = preferences.saveRecentTrack(track)
+        playbackPositionMillis = 0L
+        playbackDurationMillis = track.durationSeconds * 1_000L
+        selectedDestination = MusicDestination.LYRICS
+    }
+
+    fun toggleLiked(track: MusicTrack) {
+        likedTracks = if (likedTracks.any { it.id == track.id }) {
+            likedTracks.filterNot { it.id == track.id }
+        } else {
+            (listOf(track) + likedTracks).take(100)
+        }
+        preferences.saveLikedTracks(likedTracks)
+    }
+
+    LaunchedEffect(currentTrack?.id) {
+        val track = currentTrack ?: run {
+            lyricsResult = null
+            lyricsError = null
+            lyricsLoading = false
+            return@LaunchedEffect
+        }
+        lyricsResult = null
+        lyricsError = null
+        lyricsLoading = true
+        try {
+            lyricsResult = lyricsRepository.find(track)
+        } catch (error: IOException) {
+            lyricsError = error.message ?: "Không thể tải lời bài hát."
+        } catch (error: JSONException) {
+            lyricsError = "LRCLIB trả về dữ liệu không hợp lệ."
+        } finally {
+            lyricsLoading = false
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Omni Music", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Nghe nhạc cùng video chính thức",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            backendUrlDraft = backendBaseUrl
+                            settingsError = null
+                            showSettings = true
+                        },
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = "Cài đặt")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                MusicDestination.entries.forEach { destination ->
+                    val enabled = destination != MusicDestination.LYRICS || currentTrack != null
+                    NavigationBarItem(
+                        selected = selectedDestination == destination,
+                        enabled = enabled,
+                        onClick = { selectedDestination = destination },
+                        icon = {
+                            Icon(
+                                imageVector = when (destination) {
+                                    MusicDestination.HOME -> Icons.Default.Home
+                                    MusicDestination.SEARCH -> Icons.Default.Search
+                                    MusicDestination.LIBRARY -> Icons.Default.LibraryMusic
+                                    MusicDestination.LYRICS -> Icons.Default.Lyrics
+                                },
+                                contentDescription = destination.label,
+                            )
+                        },
+                        label = { Text(destination.label) },
+                    )
+                }
+            }
+        },
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding),
+        ) {
+            currentTrack?.let { track ->
+                YouTubeEmbedPlayer(
+                    track = track,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(20.dp)),
+                    onProgress = { position, duration ->
+                        playbackPositionMillis = position
+                        if (duration > 0) playbackDurationMillis = duration
+                    },
+                    onPlayingChanged = { isPlaying = it },
+                    onPlayerViewCreated = {
+                        playerWebView = it
+                        onPlayerViewCreated(it)
+                    },
+                )
+                PlayerDetails(
+                    track = track,
+                    isLiked = likedTracks.any { it.id == track.id },
+                    isPlaying = isPlaying,
+                    positionMillis = playbackPositionMillis,
+                    durationMillis = playbackDurationMillis,
+                    onToggleLike = { toggleLiked(track) },
+                    onTogglePlayback = {
+                        val action = if (isPlaying) "omniMusicPause" else "omniMusicPlay"
+                        playerWebView?.evaluateJavascript(
+                            "window.$action && window.$action();",
+                            null,
+                        )
+                    },
+                    onOpenLyrics = { selectedDestination = MusicDestination.LYRICS },
+                )
+            }
+
+            when (selectedDestination) {
+                MusicDestination.HOME -> HomeScreen(
+                    modifier = Modifier.weight(1f),
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSearch = ::runSearch,
+                    results = searchResults,
+                    loading = searchLoading,
+                    error = searchError,
+                    recentTracks = recentTracks,
+                    likedTracks = likedTracks,
+                    onPlay = ::playTrack,
+                    onToggleLike = ::toggleLiked,
+                    isLiked = { track -> likedTracks.any { it.id == track.id } },
+                    backendConfigured = backendBaseUrl.isNotBlank(),
+                )
+
+                MusicDestination.SEARCH -> SearchScreen(
+                    modifier = Modifier.weight(1f),
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSearch = ::runSearch,
+                    submittedQuery = submittedQuery,
+                    results = searchResults,
+                    loading = searchLoading,
+                    error = searchError,
+                    onPlay = ::playTrack,
+                    onToggleLike = ::toggleLiked,
+                    isLiked = { track -> likedTracks.any { it.id == track.id } },
+                )
+
+                MusicDestination.LIBRARY -> LibraryScreen(
+                    modifier = Modifier.weight(1f),
+                    filter = libraryFilter,
+                    onFilterChange = { libraryFilter = it },
+                    tracks = if (libraryFilter == LibraryFilter.LIKED) likedTracks else recentTracks,
+                    onPlay = ::playTrack,
+                    onToggleLike = ::toggleLiked,
+                    isLiked = { track -> likedTracks.any { it.id == track.id } },
+                )
+
+                MusicDestination.LYRICS -> LyricsScreen(
+                    modifier = Modifier.weight(1f),
+                    track = currentTrack,
+                    result = lyricsResult,
+                    loading = lyricsLoading,
+                    error = lyricsError,
+                    positionMillis = playbackPositionMillis,
+                )
+            }
+        }
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Cài đặt tìm kiếm") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Nhập URL HTTPS của máy chủ Omni Music. API key YouTube chỉ được lưu trên máy chủ, không nằm trong ứng dụng.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = backendUrlDraft,
+                        onValueChange = {
+                            backendUrlDraft = it
+                            settingsError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("URL máy chủ") },
+                        placeholder = { Text("https://music.example.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
+                        isError = settingsError != null,
+                    )
+                    settingsError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(
+                        "Có thể để trống để xóa cấu hình máy chủ.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        try {
+                            val cleanUrl = if (backendUrlDraft.isBlank()) {
+                                ""
+                            } else {
+                                normalizeBackendBaseUrl(backendUrlDraft)
+                            }
+                            backendBaseUrl = cleanUrl
+                            preferences.saveBackendBaseUrl(cleanUrl)
+                            showSettings = false
+                        } catch (error: IllegalArgumentException) {
+                            settingsError = error.message
+                                ?: "Nhập URL HTTPS hợp lệ cho máy chủ tìm kiếm."
+                        }
+                    },
+                ) {
+                    Text("Lưu")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSettings = false }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    modifier: Modifier,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    results: List<MusicTrack>,
+    loading: Boolean,
+    error: String?,
+    recentTracks: List<MusicTrack>,
+    likedTracks: List<MusicTrack>,
+    onPlay: (MusicTrack) -> Unit,
+    onToggleLike: (MusicTrack) -> Unit,
+    isLiked: (MusicTrack) -> Boolean,
+    backendConfigured: Boolean,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Khám phá âm nhạc", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Tìm bài hát và xem video ngay trong ứng dụng.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item {
+            MusicSearchField(query, onQueryChange) { onSearch(query) }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nghe theo tâm trạng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(musicMoods, key = MusicMood::name) { mood ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSearch(mood.query) },
+                            label = { Text(mood.name) },
+                        )
+                    }
+                }
+            }
+        }
+        if (loading) {
+            item { LoadingRow() }
+        }
+        error?.let { message ->
+            item { InlineMessage(message, isError = true) }
+        }
+        if (results.isNotEmpty()) {
+            item {
+                Text(
+                    if (query.isBlank()) "Kết quả gợi ý" else "Kết quả cho “$query”",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            items(results, key = MusicTrack::id) { track ->
+                TrackRow(track, isLiked(track), onPlay, onToggleLike)
+            }
+        } else if (!loading) {
+            if (!backendConfigured) {
+                item {
+                    InlineMessage("Mở Cài đặt để kết nối máy chủ tìm kiếm YouTube.")
+                }
+            }
+            if (recentTracks.isNotEmpty()) {
+                item {
+                    Text("Nghe gần đây", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                items(recentTracks.take(8), key = { "recent-${it.id}" }) { track ->
+                    TrackRow(track, isLiked(track), onPlay, onToggleLike)
+                }
+            } else if (likedTracks.isEmpty()) {
+                item {
+                    WelcomeCard()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(
+    modifier: Modifier,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    submittedQuery: String,
+    results: List<MusicTrack>,
+    loading: Boolean,
+    error: String?,
+    onPlay: (MusicTrack) -> Unit,
+    onToggleLike: (MusicTrack) -> Unit,
+    isLiked: (MusicTrack) -> Boolean,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("Tìm bài hát", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        }
+        item { MusicSearchField(query, onQueryChange) { onSearch(query) } }
+        if (submittedQuery.isNotBlank()) {
+            item {
+                Text(
+                    "YouTube Music · “$submittedQuery”",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (loading) item { LoadingRow() }
+        error?.let { message -> item { InlineMessage(message, isError = true) } }
+        if (!loading && error == null && submittedQuery.isNotBlank() && results.isEmpty()) {
+            item { InlineMessage("Không tìm thấy bài hát phù hợp.") }
+        }
+        items(results, key = MusicTrack::id) { track ->
+            TrackRow(track, isLiked(track), onPlay, onToggleLike)
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(
+    modifier: Modifier,
+    filter: LibraryFilter,
+    onFilterChange: (LibraryFilter) -> Unit,
+    tracks: List<MusicTrack>,
+    onPlay: (MusicTrack) -> Unit,
+    onToggleLike: (MusicTrack) -> Unit,
+    isLiked: (MusicTrack) -> Boolean,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Thư viện của bạn", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Bài hát yêu thích và lịch sử nghe được lưu trên thiết bị.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LibraryFilter.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == filter,
+                        onClick = { onFilterChange(option) },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+        }
+        if (tracks.isEmpty()) {
+            item {
+                InlineMessage(
+                    if (filter == LibraryFilter.LIKED) {
+                        "Chưa có bài hát yêu thích. Chạm biểu tượng trái tim để lưu bài hát."
+                    } else {
+                        "Các bài hát bạn mở sẽ xuất hiện ở đây."
+                    },
+                )
+            }
+        }
+        items(tracks, key = MusicTrack::id) { track ->
+            TrackRow(track, isLiked(track), onPlay, onToggleLike)
+        }
+    }
+}
+
+@Composable
+private fun LyricsScreen(
+    modifier: Modifier,
+    track: MusicTrack?,
+    result: LyricsResult?,
+    loading: Boolean,
+    error: String?,
+    positionMillis: Long,
+) {
+    val syncedLines = remember(result?.syncedLyrics) {
+        parseSyncedLyrics(result?.syncedLyrics.orEmpty())
+    }
+    val plainLines = remember(result?.plainLyrics) {
+        result?.plainLyrics.orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+    }
+    val listState = rememberLazyListState()
+    val activeIndex = remember(syncedLines, positionMillis) {
+        activeLyricIndex(syncedLines, positionMillis)
+    }
+
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Lời bài hát", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                track?.let {
+                    Text(
+                        "${it.title} · ${it.artist}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                result?.let {
+                    Text(
+                        "Nguồn: ${it.provider}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (track == null) {
+            item { InlineMessage("Chọn một bài hát để tìm lời.") }
+        } else if (loading) {
+            item { LoadingRow("Đang tìm lời trên LRCLIB…") }
+        } else if (error != null) {
+            item { InlineMessage(error, isError = true) }
+        } else if (syncedLines.isNotEmpty()) {
+            itemsIndexed(syncedLines, key = { index, line -> "$index-${line.timeMillis}" }) { index, line ->
+                Text(
+                    text = line.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (index == activeIndex) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    style = if (index == activeIndex) {
+                        MaterialTheme.typography.titleMedium
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
+                    fontWeight = if (index == activeIndex) FontWeight.Bold else FontWeight.Normal,
+                    color = if (index == activeIndex) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        } else if (plainLines.isNotEmpty()) {
+            items(plainLines) { line ->
+                Text(
+                    line,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        } else {
+            item { InlineMessage("Chưa có lời") }
+        }
+    }
+}
+
+@Composable
+private fun MusicSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.weight(1f),
+            label = { Text("Bài hát hoặc nghệ sĩ") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        )
+        Button(onClick = onSearch, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)) {
+            Icon(Icons.Default.Search, contentDescription = "Tìm")
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    track: MusicTrack,
+    isLiked: Boolean,
+    onPlay: (MusicTrack) -> Unit,
+    onToggleLike: (MusicTrack) -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onPlay(track) },
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = track.artworkUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${track.artist} · ${formatTrackDuration(track.durationSeconds)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = { onToggleLike(track) }) {
+                Icon(
+                    imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (isLiked) "Bỏ yêu thích" else "Yêu thích",
+                    tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerDetails(
+    track: MusicTrack,
+    isLiked: Boolean,
+    isPlaying: Boolean,
+    positionMillis: Long,
+    durationMillis: Long,
+    onToggleLike: () -> Unit,
+    onTogglePlayback: () -> Unit,
+    onOpenLyrics: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(track.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${track.artist} · ${formatTrackDuration((positionMillis / 1_000).toInt())} / " +
+                    formatTrackDuration((durationMillis / 1_000).toInt()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onTogglePlayback) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
+            )
+        }
+        IconButton(onClick = onToggleLike) {
+            Icon(
+                imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (isLiked) "Bỏ yêu thích" else "Yêu thích",
+                tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onOpenLyrics) {
+            Icon(Icons.Default.Lyrics, contentDescription = "Lời bài hát")
+        }
+    }
+}
+
+@Composable
+private fun LoadingRow(message: String = "Đang tìm kiếm YouTube…") {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(message, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun InlineMessage(message: String, isError: Boolean = false) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Text(
+            message,
+            modifier = Modifier.padding(16.dp),
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun WelcomeCard() {
+    Card(shape = RoundedCornerShape(24.dp)) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Text("Âm nhạc, video và lời bài hát", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Tìm một bài hát để bắt đầu. Video luôn hiển thị trong trình phát YouTube chính thức.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

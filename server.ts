@@ -4747,6 +4747,183 @@ self.addEventListener('activate', (event) => {
     }
   });
 
+  // 2C. Server-side YouTube Data API search for the native Omni Music app.
+  const youtubeDataSearchCache = new Map<
+    string,
+    { items: Array<Record<string, unknown>>; savedAt: number }
+  >();
+  const youtubeDataSearchRateLimits = new Map<
+    string,
+    { windowStartedAt: number; count: number }
+  >();
+  let youtubeDataDailyQuota = { date: '', searches: 0 };
+
+  app.get('/api/v1/music/search', async (req, res) => {
+    const query = String(req.query.q || '').trim().slice(0, 120);
+    if (!query) {
+      res.status(400).json({ error: 'A search query is required.' });
+      return;
+    }
+
+    const now = Date.now();
+    const clientKey = req.ip || 'unknown';
+    const currentLimit = youtubeDataSearchRateLimits.get(clientKey);
+    const limit =
+      currentLimit && now - currentLimit.windowStartedAt < 60_000
+        ? currentLimit
+        : { windowStartedAt: now, count: 0 };
+    if (limit.count >= 10) {
+      res.set('Retry-After', '60').status(429).json({ error: 'Search rate limit exceeded.' });
+      return;
+    }
+    limit.count += 1;
+    youtubeDataSearchRateLimits.set(clientKey, limit);
+    if (youtubeDataSearchRateLimits.size > 500) {
+      for (const [key, value] of youtubeDataSearchRateLimits) {
+        if (now - value.windowStartedAt >= 60_000) youtubeDataSearchRateLimits.delete(key);
+      }
+      while (youtubeDataSearchRateLimits.size > 500) {
+        const oldestKey = youtubeDataSearchRateLimits.keys().next().value;
+        if (!oldestKey) break;
+        youtubeDataSearchRateLimits.delete(oldestKey);
+      }
+    }
+
+    const cacheKey = query.toLocaleLowerCase();
+    const cached = youtubeDataSearchCache.get(cacheKey);
+    if (cached && now - cached.savedAt < 10 * 60_000) {
+      res.json({ query, items: cached.items, cached: true });
+      return;
+    }
+
+    const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({ error: 'YouTube search is not configured on the server.' });
+      return;
+    }
+
+    const utcDate = new Date(now).toISOString().slice(0, 10);
+    if (youtubeDataDailyQuota.date !== utcDate) {
+      youtubeDataDailyQuota = { date: utcDate, searches: 0 };
+    }
+    if (youtubeDataDailyQuota.searches >= 80) {
+      res.status(429).json({ error: 'The daily YouTube search quota is exhausted.' });
+      return;
+    }
+    youtubeDataDailyQuota.searches += 1;
+
+    try {
+      const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+      searchUrl.search = new URLSearchParams({
+        part: 'snippet',
+        type: 'video',
+        videoCategoryId: '10',
+        videoEmbeddable: 'true',
+        maxResults: '25',
+        q: query,
+        key: apiKey,
+      }).toString();
+      const searchResponse = await fetch(searchUrl, { signal: AbortSignal.timeout(8_000) });
+      if (!searchResponse.ok) {
+        console.error(`YouTube Data API search failed with HTTP ${searchResponse.status}`);
+        res.status(searchResponse.status === 403 ? 503 : 502).json({
+          error: 'YouTube search is temporarily unavailable.',
+        });
+        return;
+      }
+
+      const searchPayload = (await searchResponse.json()) as {
+        items?: Array<{
+          id?: { videoId?: string };
+          snippet?: {
+            title?: string;
+            channelTitle?: string;
+            thumbnails?: Record<string, { url?: string }>;
+          };
+        }>;
+      };
+      const candidates = (searchPayload.items || []).flatMap((item) => {
+        const id = item.id?.videoId;
+        const snippet = item.snippet;
+        return typeof id === 'string' &&
+          /^[A-Za-z0-9_-]{11}$/.test(id) &&
+          typeof snippet?.title === 'string'
+          ? [{ id, snippet }]
+          : [];
+      });
+      if (candidates.length === 0) {
+        res.json({ query, items: [] });
+        return;
+      }
+
+      const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+      detailsUrl.search = new URLSearchParams({
+        part: 'contentDetails,statistics',
+        id: candidates.map((item) => item.id).join(','),
+        key: apiKey,
+      }).toString();
+      const detailsResponse = await fetch(detailsUrl, { signal: AbortSignal.timeout(8_000) });
+      if (!detailsResponse.ok) {
+        console.error(`YouTube Data API video details failed with HTTP ${detailsResponse.status}`);
+        res.status(detailsResponse.status === 403 ? 503 : 502).json({
+          error: 'YouTube search is temporarily unavailable.',
+        });
+        return;
+      }
+
+      const detailsPayload = (await detailsResponse.json()) as {
+        items?: Array<{
+          id?: string;
+          contentDetails?: { duration?: string };
+          statistics?: { viewCount?: string };
+        }>;
+      };
+      const detailsById = new Map(
+        (detailsPayload.items || []).map((item) => [item.id, item])
+      );
+      const parseDuration = (value: string): number => {
+        const match = value.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
+        if (!match) return 0;
+        return (
+          Number(match[1] || 0) * 3600 +
+          Number(match[2] || 0) * 60 +
+          Number(match[3] || 0)
+        );
+      };
+      const items = candidates.map((item) => {
+        const id = item.id;
+        const snippet = item.snippet;
+        const thumbnails = snippet.thumbnails || {};
+        const details = detailsById.get(id);
+        const duration = details?.contentDetails?.duration || '';
+        return {
+          id,
+          title: snippet.title || '',
+          author: snippet.channelTitle || 'YouTube',
+          cover:
+            thumbnails.maxres?.url ||
+            thumbnails.standard?.url ||
+            thumbnails.high?.url ||
+            thumbnails.medium?.url ||
+            `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+          url: `https://www.youtube.com/watch?v=${id}`,
+          duration: parseDuration(duration),
+          views: Number(details?.statistics?.viewCount || 0),
+        };
+      });
+
+      youtubeDataSearchCache.set(cacheKey, { items, savedAt: now });
+      if (youtubeDataSearchCache.size > 200) {
+        const oldestKey = youtubeDataSearchCache.keys().next().value;
+        if (oldestKey) youtubeDataSearchCache.delete(oldestKey);
+      }
+      res.json({ query, items });
+    } catch {
+      console.error('YouTube Data API proxy request failed.');
+      res.status(502).json({ error: 'YouTube search is temporarily unavailable.' });
+    }
+  });
+
   // 2D. YouTube Music Dedicated Search (InnerTube WEB_REMIX Songs & Videos, with clean caching)
   const ytMusicSearchCache = new Map<string, { items: any[]; ts: number }>();
 
