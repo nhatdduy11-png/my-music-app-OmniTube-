@@ -1028,22 +1028,92 @@ private fun LyricsScreen(
     LazyColumn(
         modifier = modifier,
         state = listState,
-        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Lời bài hát", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                track?.let {
-                    Text(
-                        "${it.title} · ${it.artist}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xE817171A),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (track != null) {
+                        AsyncImage(
+                            model = track.artworkUrl,
+                            contentDescription = "Ảnh bìa ${track.title}",
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Lyrics,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            "LỜI BÀI HÁT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            track?.title ?: "Chưa chọn bài hát",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        track?.let {
+                            Text(
+                                it.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
-                result?.let {
+            }
+        }
+        result?.let {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (syncedLines.isNotEmpty()) "LỜI ĐỒNG BỘ" else "LỜI THAM KHẢO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Text(
                         "Nguồn: ${it.provider}",
                         style = MaterialTheme.typography.labelSmall,
@@ -1064,25 +1134,25 @@ private fun LyricsScreen(
                     text = line.text,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (index == activeIndex) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                Color.White.copy(alpha = 0.08f)
                             } else {
-                                MaterialTheme.colorScheme.surface
+                                Color.Transparent
                             },
                         )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     style = if (index == activeIndex) {
-                        MaterialTheme.typography.titleMedium
+                        MaterialTheme.typography.titleLarge
                     } else {
-                        MaterialTheme.typography.bodyLarge
+                        MaterialTheme.typography.titleMedium
                     },
                     fontWeight = if (index == activeIndex) FontWeight.Bold else FontWeight.Normal,
                     color = if (index == activeIndex) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
                     },
                 )
             }
@@ -1090,8 +1160,13 @@ private fun LyricsScreen(
             items(plainLines) { line ->
                 Text(
                     line,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.045f))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
