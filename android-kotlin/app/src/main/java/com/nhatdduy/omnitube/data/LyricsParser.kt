@@ -9,10 +9,10 @@ data class LyricLine(
 
 fun normalizeLyricsTitle(value: String): String {
     return value
-        .replace(Regex("""\[[^\]]*(?:lyrics?|official|mv|4k|hd)[^\]]*]""", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("""\[[^\]]*(?:lời|lyrics?|official|mv|4k|hd)[^\]]*]""", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("""\([^)]*(?:official|music video|lyrics?|mv|remix|cover|feat\.?)[^)]*\)""", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("""\b(?:feat(?:uring)?\.?|ft\.?)\s+[^,;|]+""", RegexOption.IGNORE_CASE), " ")
-        .replace(Regex("""\b(?:official\s*(?:music\s*)?video|official\s*audio|lyric\s*video|lyrics?)\b""", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("""\b(?:official\s*(?:music\s*)?video|official\s*audio|lyric\s*video|lyrics?|lời)\b""", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("""[^\p{L}\p{N}\s']+"""), " ")
         .replace(Regex("""\s+"""), " ")
         .trim()
