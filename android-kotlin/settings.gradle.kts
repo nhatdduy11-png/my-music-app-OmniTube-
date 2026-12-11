@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OmniTube"
+rootProject.name = "Omni Music"
 include(":app")

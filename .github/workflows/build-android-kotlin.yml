@@ -1,4 +1,4 @@
-name: Build Kotlin Android APK
+name: Build Omni Music APK
 
 on:
   push:
@@ -47,7 +47,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OmniTube-debug-APK
+          name: Omni-Music-debug-APK
           path: android-kotlin/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

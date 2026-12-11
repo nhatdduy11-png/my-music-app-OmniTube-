@@ -18,13 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nhatdduy.omnitube.ui.theme.OmniTubeTheme
+import com.nhatdduy.omnitube.ui.theme.OmniMusicTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            OmniTubeTheme {
+            OmniMusicTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     WelcomeScreen()
                 }
@@ -42,7 +42,7 @@ private fun WelcomeScreen() {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "OmniTube",
+            text = "Omni Music",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
