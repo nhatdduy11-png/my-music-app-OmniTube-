@@ -76,7 +76,6 @@ import com.nhatdduy.omnitube.data.MusicTrack
 import com.nhatdduy.omnitube.data.YouTubeMusicRepository
 import com.nhatdduy.omnitube.data.activeLyricIndex
 import com.nhatdduy.omnitube.data.formatTrackDuration
-import com.nhatdduy.omnitube.data.normalizeBackendBaseUrl
 import com.nhatdduy.omnitube.data.parseSyncedLyrics
 import com.nhatdduy.omnitube.player.YouTubeEmbedPlayer
 import kotlinx.coroutines.launch
@@ -398,7 +397,7 @@ fun OmniMusicApp(
                             val cleanUrl = if (backendUrlDraft.isBlank()) {
                                 ""
                             } else {
-                                normalizeBackendBaseUrl(backendUrlDraft)
+                                YouTubeMusicRepository.normalizeBackendBaseUrl(backendUrlDraft)
                             }
                             backendBaseUrl = cleanUrl
                             preferences.saveBackendBaseUrl(cleanUrl)
