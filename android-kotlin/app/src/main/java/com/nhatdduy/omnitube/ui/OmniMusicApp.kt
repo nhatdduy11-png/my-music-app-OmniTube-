@@ -2,6 +2,7 @@ package com.nhatdduy.omnitube.ui
 
 import android.webkit.WebView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,10 +50,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -307,14 +308,41 @@ fun OmniMusicApp(
             )
         },
         bottomBar = {
-            NavigationBar {
-                MusicDestination.entries.forEach { destination ->
-                    val enabled = destination != MusicDestination.LYRICS || currentTrack != null
-                    NavigationBarItem(
-                        selected = selectedDestination == destination,
-                        enabled = enabled,
-                        onClick = { selectedDestination = destination },
-                        icon = {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xE817171A),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.13f)),
+                shadowElevation = 18.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    MusicDestination.entries.forEach { destination ->
+                        val selected = selectedDestination == destination
+                        val enabled = destination != MusicDestination.LYRICS || currentTrack != null
+                        val foreground = when {
+                            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            selected -> Color(0xFF171512)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(21.dp))
+                                .background(if (selected) Color(0xFFE9E2D5) else Color.Transparent)
+                                .clickable(enabled = enabled) { selectedDestination = destination }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
                             Icon(
                                 imageVector = when (destination) {
                                     MusicDestination.HOME -> Icons.Default.Home
@@ -323,10 +351,18 @@ fun OmniMusicApp(
                                     MusicDestination.LYRICS -> Icons.Default.Lyrics
                                 },
                                 contentDescription = destination.label,
+                                modifier = Modifier.size(20.dp),
+                                tint = foreground,
                             )
-                        },
-                        label = { Text(destination.label) },
-                    )
+                            Text(
+                                destination.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         },
