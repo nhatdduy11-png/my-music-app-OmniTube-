@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -614,16 +618,23 @@ private fun HomeScreen(
     backendConfigured: Boolean,
     onAddToPlaylist: (MusicTrack) -> Unit,
 ) {
+    val featuredTrack = recentTracks.firstOrNull() ?: likedTracks.firstOrNull()
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Khám phá âm nhạc", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    "Tìm bài hát và xem video ngay trong ứng dụng.",
+                    "ÂM NHẠC DÀNH CHO BẠN",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("Khám phá âm nhạc", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Tìm giai điệu tiếp theo của bạn.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -633,15 +644,100 @@ private fun HomeScreen(
             MusicSearchField(query, onQueryChange) { onSearch(query) }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Nghe theo tâm trạng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Chọn tâm trạng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     items(musicMoods, key = MusicMood::name) { mood ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSearch(mood.query) },
-                            label = { Text(mood.name) },
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier.clickable { onSearch(mood.query) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            ),
+                        ) {
+                            Text(
+                                mood.name,
+                                modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (results.isEmpty() && featuredTrack != null) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(238.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF3A3835), Color(0xFF17181D), Color(0xFF22232A)),
+                            ),
+                        ),
+                ) {
+                    AsyncImage(
+                        model = featuredTrack.artworkUrl,
+                        contentDescription = "Ảnh bìa ${featuredTrack.title}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.32f to Color(0x2209090B),
+                                    1f to Color(0xF209090B),
+                                ),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            "NGHE TIẾP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFE9E2D5),
+                            fontWeight = FontWeight.Bold,
                         )
+                        Text(
+                            featuredTrack.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            featuredTrack.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.76f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Button(
+                            onClick = { onPlay(featuredTrack) },
+                            modifier = Modifier.padding(top = 7.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE9E2D5),
+                                contentColor = Color(0xFF171512),
+                            ),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Phát ngay", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -654,11 +750,7 @@ private fun HomeScreen(
         }
         if (results.isNotEmpty()) {
             item {
-                Text(
-                    if (query.isBlank()) "Kết quả gợi ý" else "Kết quả cho “$query”",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                SectionHeading(if (query.isBlank()) "Gợi ý dành cho bạn" else "Kết quả tìm kiếm")
             }
             items(results, key = MusicTrack::id) { track ->
                 TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
@@ -671,7 +763,7 @@ private fun HomeScreen(
             }
             if (recentTracks.isNotEmpty()) {
                 item {
-                    Text("Nghe gần đây", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    SectionHeading("Nghe gần đây")
                 }
                 items(recentTracks.take(8), key = { "recent-${it.id}" }) { track ->
                     TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
@@ -683,6 +775,16 @@ private fun HomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeading(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
 }
 
 @Composable
