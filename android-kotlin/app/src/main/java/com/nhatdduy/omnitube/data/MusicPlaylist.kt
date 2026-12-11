@@ -16,4 +16,4 @@ fun normalizePlaylistName(value: String): String {
     return normalized
 }
 
-private const val MAX_PLAYLIST_NAME_LENGTH = 60
+internal const val MAX_PLAYLIST_NAME_LENGTH = 60
