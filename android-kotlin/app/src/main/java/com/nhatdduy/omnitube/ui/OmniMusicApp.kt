@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -72,6 +76,7 @@ import coil.compose.AsyncImage
 import com.nhatdduy.omnitube.data.LyricsRepository
 import com.nhatdduy.omnitube.data.LyricsResult
 import com.nhatdduy.omnitube.data.MusicPreferences
+import com.nhatdduy.omnitube.data.MusicPlaylist
 import com.nhatdduy.omnitube.data.MusicTrack
 import com.nhatdduy.omnitube.data.YouTubeMusicRepository
 import com.nhatdduy.omnitube.data.activeLyricIndex
@@ -92,6 +97,7 @@ private enum class MusicDestination(val label: String) {
 private enum class LibraryFilter(val label: String) {
     LIKED("Đã thích"),
     RECENT("Gần đây"),
+    PLAYLISTS("Danh sách"),
 }
 
 private data class MusicMood(
@@ -132,6 +138,14 @@ fun OmniMusicApp(
     var currentTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var likedTracks by remember { mutableStateOf(preferences.likedTracks()) }
     var recentTracks by remember { mutableStateOf(preferences.recentTracks()) }
+    var playlists by remember { mutableStateOf(preferences.playlists()) }
+    var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var addToPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var createPlaylistInitialTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
+    var playlistNameDraft by remember { mutableStateOf("") }
+    var playlistError by remember { mutableStateOf<String?>(null) }
+    var playlistPendingDeletion by remember { mutableStateOf<MusicPlaylist?>(null) }
     var lyricsResult by remember { mutableStateOf<LyricsResult?>(null) }
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
@@ -186,6 +200,59 @@ fun OmniMusicApp(
             (listOf(track) + likedTracks).take(100)
         }
         preferences.saveLikedTracks(likedTracks)
+    }
+
+    fun openCreatePlaylist(initialTrack: MusicTrack? = null) {
+        createPlaylistInitialTrack = initialTrack
+        playlistNameDraft = ""
+        playlistError = null
+        addToPlaylistTrack = null
+        showCreatePlaylist = true
+    }
+
+    fun openAddToPlaylist(track: MusicTrack) {
+        playlistError = null
+        if (playlists.isEmpty()) {
+            openCreatePlaylist(track)
+        } else {
+            addToPlaylistTrack = track
+        }
+    }
+
+    fun createPlaylist() {
+        try {
+            playlists = preferences.createPlaylist(
+                playlistNameDraft,
+                listOfNotNull(createPlaylistInitialTrack),
+            )
+            activePlaylistId = playlists.firstOrNull()?.id
+            libraryFilter = LibraryFilter.PLAYLISTS
+            selectedDestination = MusicDestination.LIBRARY
+            showCreatePlaylist = false
+            createPlaylistInitialTrack = null
+        } catch (error: IllegalArgumentException) {
+            playlistError = error.message ?: "Không thể tạo danh sách nhạc."
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String) {
+        val track = addToPlaylistTrack ?: return
+        try {
+            playlists = preferences.addTrackToPlaylist(playlistId, track)
+            addToPlaylistTrack = null
+            playlistError = null
+        } catch (error: IllegalArgumentException) {
+            playlistError = error.message ?: "Không thể thêm bài hát vào danh sách."
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        playlists = preferences.deletePlaylist(playlistId)
+        if (activePlaylistId == playlistId) activePlaylistId = null
+    }
+
+    fun requestDeletePlaylist(playlistId: String) {
+        playlistPendingDeletion = playlists.find { it.id == playlistId }
     }
 
     LaunchedEffect(currentTrack?.id) {
@@ -316,6 +383,7 @@ fun OmniMusicApp(
                     onToggleLike = ::toggleLiked,
                     isLiked = { track -> likedTracks.any { it.id == track.id } },
                     backendConfigured = backendBaseUrl.isNotBlank(),
+                    onAddToPlaylist = ::openAddToPlaylist,
                 )
 
                 MusicDestination.SEARCH -> SearchScreen(
@@ -330,6 +398,7 @@ fun OmniMusicApp(
                     onPlay = ::playTrack,
                     onToggleLike = ::toggleLiked,
                     isLiked = { track -> likedTracks.any { it.id == track.id } },
+                    onAddToPlaylist = ::openAddToPlaylist,
                 )
 
                 MusicDestination.LIBRARY -> LibraryScreen(
@@ -337,9 +406,19 @@ fun OmniMusicApp(
                     filter = libraryFilter,
                     onFilterChange = { libraryFilter = it },
                     tracks = if (libraryFilter == LibraryFilter.LIKED) likedTracks else recentTracks,
+                    playlists = playlists,
+                    activePlaylist = playlists.find { it.id == activePlaylistId },
+                    onOpenPlaylist = { activePlaylistId = it.id },
+                    onClosePlaylist = { activePlaylistId = null },
+                    onCreatePlaylist = { openCreatePlaylist() },
+                    onDeletePlaylist = ::requestDeletePlaylist,
+                    onRemoveFromPlaylist = { playlistId, track ->
+                        playlists = preferences.removeTrackFromPlaylist(playlistId, track.id)
+                    },
                     onPlay = ::playTrack,
                     onToggleLike = ::toggleLiked,
                     isLiked = { track -> likedTracks.any { it.id == track.id } },
+                    onAddToPlaylist = ::openAddToPlaylist,
                 )
 
                 MusicDestination.LYRICS -> LyricsScreen(
@@ -418,6 +497,104 @@ fun OmniMusicApp(
             },
         )
     }
+
+    addToPlaylistTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = {
+                addToPlaylistTrack = null
+                playlistError = null
+            },
+            title = { Text("Thêm vào danh sách") },
+            text = {
+                Column {
+                    Text(track.title, style = MaterialTheme.typography.bodyMedium)
+                    LazyColumn(modifier = Modifier.height(240.dp)) {
+                        items(playlists, key = MusicPlaylist::id) { playlist ->
+                            TextButton(
+                                onClick = { addTrackToPlaylist(playlist.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.QueueMusic, contentDescription = null)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "${playlist.name} (${playlist.tracks.size})",
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    TextButton(onClick = { openCreatePlaylist(track) }) {
+                        Text("Tạo danh sách mới")
+                    }
+                    playlistError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { addToPlaylistTrack = null }) { Text("Đóng") }
+            },
+        )
+    }
+
+    if (showCreatePlaylist) {
+        AlertDialog(
+            onDismissRequest = {
+                showCreatePlaylist = false
+                createPlaylistInitialTrack = null
+            },
+            title = { Text("Tạo danh sách nhạc") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = playlistNameDraft,
+                        onValueChange = {
+                            playlistNameDraft = it.take(60)
+                            playlistError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Tên danh sách") },
+                        singleLine = true,
+                        isError = playlistError != null,
+                    )
+                    createPlaylistInitialTrack?.let {
+                        Text(
+                            "Bài “${it.title}” sẽ được thêm vào danh sách.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    playlistError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = ::createPlaylist) { Text("Tạo") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCreatePlaylist = false
+                    createPlaylistInitialTrack = null
+                }) { Text("Hủy") }
+            },
+        )
+    }
+
+    playlistPendingDeletion?.let { playlist ->
+        AlertDialog(
+            onDismissRequest = { playlistPendingDeletion = null },
+            title = { Text("Xóa danh sách nhạc?") },
+            text = { Text("“${playlist.name}” và các bài hát trong danh sách sẽ bị xóa khỏi thiết bị.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletePlaylist(playlist.id)
+                    playlistPendingDeletion = null
+                }) { Text("Xóa") }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistPendingDeletion = null }) { Text("Hủy") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -435,6 +612,7 @@ private fun HomeScreen(
     onToggleLike: (MusicTrack) -> Unit,
     isLiked: (MusicTrack) -> Boolean,
     backendConfigured: Boolean,
+    onAddToPlaylist: (MusicTrack) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -483,7 +661,7 @@ private fun HomeScreen(
                 )
             }
             items(results, key = MusicTrack::id) { track ->
-                TrackRow(track, isLiked(track), onPlay, onToggleLike)
+                TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
             }
         } else if (!loading) {
             if (!backendConfigured) {
@@ -496,7 +674,7 @@ private fun HomeScreen(
                     Text("Nghe gần đây", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 items(recentTracks.take(8), key = { "recent-${it.id}" }) { track ->
-                    TrackRow(track, isLiked(track), onPlay, onToggleLike)
+                    TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
                 }
             } else if (likedTracks.isEmpty()) {
                 item {
@@ -520,6 +698,7 @@ private fun SearchScreen(
     onPlay: (MusicTrack) -> Unit,
     onToggleLike: (MusicTrack) -> Unit,
     isLiked: (MusicTrack) -> Boolean,
+    onAddToPlaylist: (MusicTrack) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -545,7 +724,7 @@ private fun SearchScreen(
             item { InlineMessage("Không tìm thấy bài hát phù hợp.") }
         }
         items(results, key = MusicTrack::id) { track ->
-            TrackRow(track, isLiked(track), onPlay, onToggleLike)
+            TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
         }
     }
 }
@@ -556,9 +735,17 @@ private fun LibraryScreen(
     filter: LibraryFilter,
     onFilterChange: (LibraryFilter) -> Unit,
     tracks: List<MusicTrack>,
+    playlists: List<MusicPlaylist>,
+    activePlaylist: MusicPlaylist?,
+    onOpenPlaylist: (MusicPlaylist) -> Unit,
+    onClosePlaylist: () -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onDeletePlaylist: (String) -> Unit,
+    onRemoveFromPlaylist: (String, MusicTrack) -> Unit,
     onPlay: (MusicTrack) -> Unit,
     onToggleLike: (MusicTrack) -> Unit,
     isLiked: (MusicTrack) -> Boolean,
+    onAddToPlaylist: (MusicTrack) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -567,12 +754,30 @@ private fun LibraryScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Thư viện của bạn", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    "Bài hát yêu thích và lịch sử nghe được lưu trên thiết bị.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (filter == LibraryFilter.PLAYLISTS && activePlaylist != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onClosePlaylist) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Quay lại thư viện")
+                        }
+                        Text(activePlaylist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { onDeletePlaylist(activePlaylist.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Xóa danh sách")
+                        }
+                    }
+                    Text(
+                        "${activePlaylist.tracks.size} bài hát",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text("Thư viện của bạn", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Bài hát yêu thích, danh sách và lịch sử nghe được lưu trên thiết bị.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         item {
@@ -586,19 +791,73 @@ private fun LibraryScreen(
                 }
             }
         }
-        if (tracks.isEmpty()) {
+        if (filter == LibraryFilter.PLAYLISTS && activePlaylist == null) {
             item {
-                InlineMessage(
-                    if (filter == LibraryFilter.LIKED) {
-                        "Chưa có bài hát yêu thích. Chạm biểu tượng trái tim để lưu bài hát."
-                    } else {
-                        "Các bài hát bạn mở sẽ xuất hiện ở đây."
-                    },
+                Button(onClick = onCreatePlaylist, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PlaylistAdd, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Tạo danh sách nhạc")
+                }
+            }
+            if (playlists.isEmpty()) {
+                item { InlineMessage("Danh sách nhạc cá nhân giúp bạn sắp xếp các bài đã tìm thấy.") }
+            }
+            items(playlists, key = MusicPlaylist::id) { playlist ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenPlaylist(playlist) },
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.QueueMusic, contentDescription = null, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(playlist.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${playlist.tracks.size} bài hát",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Xóa danh sách")
+                        }
+                    }
+                }
+            }
+        } else if (filter == LibraryFilter.PLAYLISTS && activePlaylist != null) {
+            if (activePlaylist.tracks.isEmpty()) {
+                item { InlineMessage("Danh sách này chưa có bài hát.") }
+            }
+            items(activePlaylist.tracks, key = MusicTrack::id) { track ->
+                TrackRow(
+                    track = track,
+                    isLiked = isLiked(track),
+                    onPlay = onPlay,
+                    onToggleLike = onToggleLike,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onRemoveFromPlaylist = { onRemoveFromPlaylist(activePlaylist.id, track) },
                 )
             }
-        }
-        items(tracks, key = MusicTrack::id) { track ->
-            TrackRow(track, isLiked(track), onPlay, onToggleLike)
+        } else {
+            if (tracks.isEmpty()) {
+                item {
+                    InlineMessage(
+                        if (filter == LibraryFilter.LIKED) {
+                            "Chưa có bài hát yêu thích. Chạm biểu tượng trái tim để lưu bài hát."
+                        } else {
+                            "Các bài hát bạn mở sẽ xuất hiện ở đây."
+                        },
+                    )
+                }
+            }
+            items(tracks, key = MusicTrack::id) { track ->
+                TrackRow(track, isLiked(track), onPlay, onToggleLike, onAddToPlaylist)
+            }
         }
     }
 }
@@ -735,6 +994,8 @@ private fun TrackRow(
     isLiked: Boolean,
     onPlay: (MusicTrack) -> Unit,
     onToggleLike: (MusicTrack) -> Unit,
+    onAddToPlaylist: ((MusicTrack) -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier
@@ -773,6 +1034,16 @@ private fun TrackRow(
                     contentDescription = if (isLiked) "Bỏ yêu thích" else "Yêu thích",
                     tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            onAddToPlaylist?.let { addTrack ->
+                IconButton(onClick = { addTrack(track) }) {
+                    Icon(Icons.Default.PlaylistAdd, contentDescription = "Thêm vào danh sách")
+                }
+            }
+            onRemoveFromPlaylist?.let { removeTrack ->
+                IconButton(onClick = removeTrack) {
+                    Icon(Icons.Default.Settings, contentDescription = "Xóa khỏi danh sách")
+                }
             }
         }
     }

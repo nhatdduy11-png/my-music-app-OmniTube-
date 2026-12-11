@@ -1,13 +1,13 @@
 # Omni Music Android (Kotlin)
 
-This is the native Android app scaffold. The existing web app remains unchanged at the repository root; features will move here incrementally.
+This is the native Kotlin/Jetpack Compose Android app. The existing web app remains unchanged at the repository root. Omni Music supports YouTube search through a configured HTTPS server, embedded video playback, LRCLIB lyrics, and local favorites, listening history, and playlists.
 
 ## Build a debug APK
 
 From this directory, run:
 
 ```bash
-./gradlew assembleDebug
+./gradlew testDebugUnitTest assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
